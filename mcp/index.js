@@ -432,12 +432,25 @@ async function sendMcpHeartbeat() {
 // #218: the repeating beat for a process that stays up for days (Hermes on a server).
 // Scheduled at the bottom of this file through startDailyHeartbeat; not subject to the
 // once-per-process guard above, which exists for crash loops that never live 24 hours.
+//
+// The version is read from package.json on disk each time, not from what this process
+// loaded: the scheduled scanner can update the install while a long-running MCP keeps the
+// old code in memory, and both write the same (user_id, tool, machine) row. Reporting the
+// loaded version would flip that row back to the old number once a day.
+function currentVersion() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    if (pkg.version) return pkg.version;
+  } catch { /* fall back below */ }
+  return reportedVersion;
+}
+
 function sendPeriodicHeartbeat() {
   return callApi('POST', '/api/usage/events', {
     events: [],
     heartbeat: {
       tool: CLIENT_TOOL,
-      scanner_version: reportedVersion,
+      scanner_version: currentVersion(),
       machine: os.hostname(),
       os: os.platform(),
     },
@@ -2297,7 +2310,7 @@ process.on('exit', () => {
 
 // Fire-and-forget heartbeat on every MCP startup so already-installed users
 // appear as "installed" in Admin without manually running ownmind_init.
-// UPSERT keyed by (user_id, tool) — repeat calls just refresh last_reported_at.
+// UPSERT keyed by (user_id, tool, machine) — repeat calls just refresh last_reported_at.
 sendMcpHeartbeat();
 // #218: and again every 24 hours while this process stays up.
 startDailyHeartbeat({ send: sendPeriodicHeartbeat });

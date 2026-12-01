@@ -68,16 +68,24 @@ test('a failed send does not throw out of the timer', async () => {
 
 test('mcp/index.js starts the daily heartbeat at startup', () => {
   assert.match(mcpSource, /import\s*\{[^}]*startDailyHeartbeat[^}]*\}\s*from\s*['"]\.\/lib\/daily-heartbeat\.js['"]/);
-  assert.match(mcpSource, /startDailyHeartbeat\(\s*\{\s*send:\s*sendPeriodicHeartbeat\s*\}\s*\)/);
+  // Anchored to the start of a line so a commented-out call does not count.
+  assert.match(mcpSource, /^startDailyHeartbeat\(\s*\{\s*send:\s*sendPeriodicHeartbeat\s*\}\s*\);/m);
 });
 
-test('after an auto-update, the daily heartbeat reports the new version, not the one loaded at startup', () => {
-  // CLIENT_VERSION is fixed at module load. If the daily beat used it, a process that
-  // auto-updated would report the old version again every day after onApplied fixed it.
+test('the daily heartbeat reports the installed version, not the one loaded at startup', () => {
+  // CLIENT_VERSION is fixed at module load. The scheduled scanner can update the install
+  // while this process keeps running, and both write the same row, so the daily beat reads
+  // package.json from disk and falls back to the version onApplied last recorded.
   const fnStart = mcpSource.indexOf('function sendPeriodicHeartbeat(');
   assert.ok(fnStart > 0, 'expected sendPeriodicHeartbeat in mcp/index.js');
   const body = mcpSource.slice(fnStart, fnStart + 600);
-  assert.match(body, /scanner_version:\s*reportedVersion/);
+  assert.match(body, /scanner_version:\s*currentVersion\(\)/);
   assert.doesNotMatch(body, /scanner_version:\s*CLIENT_VERSION/);
+
+  const cvStart = mcpSource.indexOf('function currentVersion(');
+  assert.ok(cvStart > 0, 'expected currentVersion in mcp/index.js');
+  const cvBody = mcpSource.slice(cvStart, cvStart + 400);
+  assert.ok(cvBody.includes("readFileSync(new URL('../package.json'"), 'currentVersion reads package.json from disk');
+  assert.ok(cvBody.includes('return reportedVersion;'), 'currentVersion falls back to reportedVersion');
   assert.match(mcpSource, /reportedVersion\s*=\s*freshVersion/);
 });

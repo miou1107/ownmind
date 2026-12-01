@@ -3,8 +3,8 @@
 ## v1.33.14 修改（2026-12-01，Hermes 這類長時間運作的工具每 24 小時回報一次，issue #218）
 
 mcp/lib/daily-heartbeat.js (new)                         — schedules one more heartbeat every 24 hours while the MCP stays up; skipped on self-check starts; the timer is unref'd so it never keeps the host open
-mcp/index.js                                             — starts the daily heartbeat; keeps the version last reported so the daily beat follows an auto-update
-tests/daily-heartbeat.test.js (new)                      — beats once per 24 hours, never on a self-check start, timer unref'd, failures swallowed, daily beat reports the updated version
+mcp/index.js                                             — starts the daily heartbeat; the daily beat reads the installed version from package.json, so it follows an update made by the scheduled scanner or the MCP itself
+tests/daily-heartbeat.test.js (new)                      — beats once per 24 hours, never on a self-check start, timer unref'd, failures swallowed, the startup call is not commented out, daily beat reports the installed version
 tests/heartbeat-once-per-process.test.js                 — note that the 24-hour beat is a separate timer
 package.json, package-lock.json                         — version 1.33.14
 README.md, docs/README.zh-TW.md, docs/README.ja.md      — current version v1.33.14 and a latest-changes entry
