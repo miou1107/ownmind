@@ -36,6 +36,7 @@ import { hintsFromStandards } from '../shared/invocable-standards.js';
 import { findMissingArgs, buildMissingArgsError } from './lib/required-args.js';
 import { buildSessionLogBody } from './lib/session-log-body.js';
 import { buildHandoffBody } from './lib/handoff-body.js';
+import { startDailyHeartbeat } from './lib/daily-heartbeat.js';
 import { writeSessionOffState, clearSessionOffState, readSessionOffState } from '../shared/session-off-state.js';
 import { queueUpdateBanner } from '../shared/update-banner.js';
 import {
@@ -395,6 +396,10 @@ function renderBroadcasts(broadcasts) {
 // The flag is set BEFORE the await so parallel/rapid calls during the in-
 // flight POST also short-circuit, instead of racing multiple POSTs.
 let heartbeatSent = false;
+// The version the server last heard from this process. Starts as the version loaded at
+// startup; an auto-update moves it forward (see onApplied), so the daily beat below keeps
+// reporting the version that is actually installed.
+let reportedVersion = CLIENT_VERSION;
 //
 // v1.26.117 — OWNMIND_PREFLIGHT is the self-check starting this server on purpose, to find
 // out whether the registered command produces one (scripts/install-helpers/mcp-preflight.cjs).
@@ -422,6 +427,34 @@ async function sendMcpHeartbeat() {
       },
     });
   } catch { /* silent fail — heartbeat is best-effort */ }
+}
+
+// #218: the repeating beat for a process that stays up for days (Hermes on a server).
+// Scheduled at the bottom of this file through startDailyHeartbeat; not subject to the
+// once-per-process guard above, which exists for crash loops that never live 24 hours.
+//
+// The version is read from package.json on disk each time, not from what this process
+// loaded: the scheduled scanner can update the install while a long-running MCP keeps the
+// old code in memory, and both write the same (user_id, tool, machine) row. Reporting the
+// loaded version would flip that row back to the old number once a day.
+function currentVersion() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    if (pkg.version) return pkg.version;
+  } catch { /* fall back below */ }
+  return reportedVersion;
+}
+
+function sendPeriodicHeartbeat() {
+  return callApi('POST', '/api/usage/events', {
+    events: [],
+    heartbeat: {
+      tool: CLIENT_TOOL,
+      scanner_version: currentVersion(),
+      machine: os.hostname(),
+      os: os.platform(),
+    },
+  }).catch(() => { /* best-effort */ });
 }
 
 async function callApi(method, path, body, _retried = false) {
@@ -2165,6 +2198,7 @@ async function runAutoUpdate() {
       // per process, so a long-running MCP would otherwise report the old version forever
       // — the root cause of two members appearing stuck on old releases.
       if (!freshVersion || freshVersion === CLIENT_VERSION) return;
+      reportedVersion = freshVersion;
       await Promise.race([
         callApi('POST', '/api/usage/events', {
           events: [],
@@ -2276,8 +2310,10 @@ process.on('exit', () => {
 
 // Fire-and-forget heartbeat on every MCP startup so already-installed users
 // appear as "installed" in Admin without manually running ownmind_init.
-// UPSERT keyed by (user_id, tool) — repeat calls just refresh last_reported_at.
+// UPSERT keyed by (user_id, tool, machine) — repeat calls just refresh last_reported_at.
 sendMcpHeartbeat();
+// #218: and again every 24 hours while this process stays up.
+startDailyHeartbeat({ send: sendPeriodicHeartbeat });
 
 const transport = new StdioServerTransport();
 await server.connect(transport);
