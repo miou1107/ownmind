@@ -4,7 +4,7 @@ Personalized persistent memory for AI
 
 **Website**: https://miou1107.github.io/ownmind/
 
-**Current version: v1.33.13** · see [CHANGELOG](CHANGELOG.md) for details
+**Current version: v1.33.14** · see [CHANGELOG](CHANGELOG.md) for details
 
 # OwnMind — Cross-platform AI Memory & Iron-Rule Enforcement System
 
@@ -42,6 +42,7 @@ AI is powerful but **has no long-term memory by design**, and different models (
 
 ### Pain Point 1: Re-explaining preferences in every new conversation
 
+- **Long-running hosts such as Hermes are no longer reported as "usage collection stopped"** — the OwnMind connection used to report only when its host started, so Hermes, running for weeks on a server, looked silent; it now reports again every 24 hours while it stays up. `v1.33.14`
 - **OwnMind's server and database now have memory caps** — the server is capped at 512 MB and the database at 1 GB. If either one starts using too much memory, only that one is stopped and restarted; the other company services on the same host keep running. Nothing to update on your computer. `v1.33.13`
 - **Six problems colleagues met after installing OwnMind are fixed** — the zero-touch install review on 2026-10-24 found six problems that only show up after a colleague has installed (#200). On a Mac that had no Node.js, Cursor now starts OwnMind with the Node.js the installer downloaded, so memories appear in Cursor. When a company network blocks GitHub, the installer downloads from the OwnMind server instead. A computer that gets git after OwnMind gets the pre-commit checks on its next auto-update. With usage collection turned off, the self-check no longer reports a failure. A colleague who reinstalled successfully but has not opened a new conversation shows yellow on the team page instead of red. A new conversation waits at most 5 seconds for memories and otherwise uses the copy saved on the computer. Clients update themselves; the team page light changes once the server is deployed. `v1.33.12`
 - **Tests no longer reach the developer's own OwnMind account when their shell holds an OwnMind key** — on 2026-10-24 `npm test` failed 30 tests on a developer Mac whose shell exports `OWNMIND_API_KEY`, `OWNMIND_API_URL` and `OWNMIND_REPLY_LINT_MODE`. About 80 test files spawn the hooks with the inherited environment, so the hooks found the real key, fetched that account's iron rules from the production server, and printed reminders where the tests expected silence. A second route went through git: OwnMind's installer sets `core.hooksPath` in `~/.gitconfig`, so a test that committed in a scratch repo ran the developer's real pre-commit check, which read their account and blocked the commit (six more tests in three files). `npm test` now loads `tests/helpers/isolate-env.js` through `--import`, which removes every `OWNMIND_*` variable (except the harness's own `OWNMIND_TEST_*` and `OWNMIND_ACCEPTANCE_*`) and points `GIT_CONFIG_GLOBAL` at an empty per-file config before each test file runs, so a machine with OwnMind installed no longer fails tests because of its owner's account and never talks to production with it. Test tooling only, no release.

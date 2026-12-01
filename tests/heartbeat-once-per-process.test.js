@@ -7,9 +7,11 @@ import { dirname, join } from 'node:path';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const mcpSource = readFileSync(join(__dirname, '..', 'mcp', 'index.js'), 'utf8');
 
-// Prevent crash-loop heartbeat spam: each MCP process must fire at most one
-// heartbeat regardless of how many times sendMcpHeartbeat() is called.
+// Prevent crash-loop heartbeat spam: sendMcpHeartbeat() (the startup beat) fires at most
+// once per MCP process regardless of how many times it is called.
 // Verify both the module-scope flag and the early-return guard exist.
+// The repeating beat every 24 hours for long-running hosts (#218) is a separate timer,
+// covered by tests/daily-heartbeat.test.js; a crash loop never lives long enough to reach it.
 
 test('sendMcpHeartbeat has module-scope flag to prevent repeat sends', () => {
   // Expect a module-level declaration like `let heartbeatSent = false;`
