@@ -53,4 +53,31 @@ describe('the three READMEs stay in sync', () => {
       READMES.filter(r => !withBullet.includes(r)).map(r => r.path).join(', ')
     );
   });
+
+  it('each pain point holds only its Before and After bullets', () => {
+    // From v1.26.96 to v1.33.16 every release bullet was inserted under the first pain
+    // point, because that was the first bullet list below the version line. 122 bullets
+    // piled up there and each README grew to ~200 KB. Release notes belong in CHANGELOG.md;
+    // the README only bumps its version line.
+    const painPoint = /^### (Pain Point \d|痛點.|ペイン \d)/;
+    for (const { path } of READMES) {
+      const lines = read(path).split('\n');
+      const sections = [];
+      lines.forEach((line, i) => {
+        if (painPoint.test(line)) sections.push({ heading: line, start: i + 1 });
+      });
+      assert.equal(sections.length, 5, `${path}: expected 5 pain point headings, found ${sections.length}`);
+
+      for (const { heading, start } of sections) {
+        let end = start;
+        while (end < lines.length && !lines[end].startsWith('#')) end++;
+        const bullets = lines.slice(start, end).filter(l => l.startsWith('- '));
+        assert.equal(
+          bullets.length, 2,
+          `${path}: "${heading}" has ${bullets.length} bullets; only Before/After belong there. ` +
+          'Put release notes in CHANGELOG.md, not the README.'
+        );
+      }
+    }
+  });
 });

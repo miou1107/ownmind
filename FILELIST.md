@@ -1,5 +1,13 @@
 # OwnMind 檔案結構
 
+## v1.33.17 修改（2026-12-03，README 移除誤植的版本說明，併入相依套件更新 #219）
+
+README.md, docs/README.zh-TW.md, docs/README.ja.md      — 122 release bullets that had piled up under the first pain point removed (each ~200 KB → 41–52 KB); current version v1.33.17
+tests/readme-version-sync.test.js                        — each pain point section may hold only its Before/After bullets, so release notes cannot land in the README again
+client/package.json, client/package-lock.json            — react-router-dom ^7.18.7 (Dependabot #219)
+mcp/package-lock.json                                    — hono 4.13.23 (Dependabot #219)
+package.json, package-lock.json                         — version 1.33.17
+
 ## v1.33.16 修改（2026-12-03，錯誤紀錄各提醒一次，不再當成電腦現在的狀態，issue #222）
 
 db/035_install_check_error_alerts.sql (new)              — install_check_logs.error_alerted_at; error rows already stored are marked handled so the deploy replays nothing; partial index on pending error rows
