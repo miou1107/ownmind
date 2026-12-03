@@ -23,11 +23,19 @@ const MEMBER5_ROW = {
  * made through it, so a test can tell which statements the job ran inside the
  * transaction and which it ran on its own.
  */
-function makeQuery({ reports = [MEMBER5_ROW], state = [], admins = [{ id: 1 }] } = {}) {
+function makeQuery({
+  reports = [MEMBER5_ROW], state = [], admins = [{ id: 1 }], errors = [], claimedErrorIds,
+} = {}) {
   const calls = [];
   let txDepth = 0;
   const query = async (sql, params = []) => {
     calls.push({ sql, params, tx: txDepth > 0 });
+    // #222 — the error-event read and its claim, before the generic install_check_logs read.
+    if (sql.includes('UPDATE install_check_logs') && sql.includes('error_alerted_at')) {
+      const ids = (claimedErrorIds ?? params[0]).map((id) => ({ id }));
+      return { rows: ids, rowCount: ids.length };
+    }
+    if (sql.includes('error_alerted_at IS NULL')) return { rows: errors, rowCount: errors.length };
     if (sql.includes('FROM install_check_logs')) return { rows: reports, rowCount: reports.length };
     if (sql.includes('FROM install_check_alert_state')) return { rows: state, rowCount: state.length };
     if (sql.includes("role='super_admin'") || sql.includes("role = 'super_admin'")) {
@@ -80,6 +88,8 @@ function makeStatefulDb({ reports = [MEMBER5_ROW], admins = [{ id: 1 }] } = {}) 
   const query = async (sql, params = []) => {
     calls.push({ sql, params, tx: txDepth > 0 });
 
+    // #222 — no error rows in these scenarios; keep them out of the state read.
+    if (sql.includes('error_alerted_at IS NULL')) return { rows: [], rowCount: 0 };
     if (sql.includes('FROM install_check_logs')) return { rows: reports, rowCount: reports.length };
     if (sql.includes('FROM install_check_alert_state')) {
       const all = [...rows.values()].map((r) => ({ ...r }));
@@ -517,5 +527,55 @@ describe('runInstallCheckAlerts — two overlapping sweeps announce once between
     const body = broadcastInserts(db.calls).pop().params[1];
     assert.ok(body.includes('scheduler'), 'the claimed failure is missing from the body');
     assert.ok(!body.includes('memory_load'), 'an unclaimed failure leaked into the body');
+  });
+});
+
+describe('runInstallCheckAlerts — an error report is an event, announced once (#222)', () => {
+  const dirtyTree = (over = {}) => ({
+    id: 7, user_id: 5, user_name: 'Member5', machine: 'M5', client_version: '1.33.13',
+    deactivated: false, occurred_at: '12/03 09:52',
+    checks: [{ name: 'upgrade_dirty_tree', status: 'fail', detail: 'tracked files modified' }],
+    ...over,
+  });
+
+  it('announces an error row as its own entry, saying when it happened', async () => {
+    const { query, withTransaction, calls } = makeQuery({ reports: [], errors: [dirtyTree()] });
+    const result = await runInstallCheckAlerts({ query, withTransaction });
+    assert.equal(result.announced, 1);
+    const claim = calls.find((c) => c.sql.includes('UPDATE install_check_logs'));
+    assert.ok(claim && claim.tx, 'the error row is claimed inside the transaction');
+    assert.deepEqual(claim.params[0], [7]);
+    const insert = broadcastInsert(calls);
+    assert.match(insert.params[1], /upgrade_dirty_tree 出錯/);
+    assert.match(insert.params[1], /發生時間 12\/03 09:52/);
+  });
+
+  it('claims a deactivated user\'s error row without announcing it', async () => {
+    const { query, withTransaction, calls } = makeQuery({ reports: [], errors: [dirtyTree({ deactivated: true })] });
+    const result = await runInstallCheckAlerts({ query, withTransaction });
+    assert.equal(result.announced, 0);
+    assert.ok(calls.some((c) => c.sql.includes('UPDATE install_check_logs')), 'the row is still marked handled');
+    assert.equal(broadcastInsert(calls), undefined);
+  });
+
+  it('announces nothing for an error row another sweep already claimed', async () => {
+    const { query, withTransaction, calls } = makeQuery({ reports: [], errors: [dirtyTree()], claimedErrorIds: [] });
+    const result = await runInstallCheckAlerts({ query, withTransaction });
+    assert.equal(result.announced, 0);
+    assert.equal(broadcastInsert(calls), undefined);
+  });
+
+  it('names a machine-less error row as an unknown computer', async () => {
+    const { query, withTransaction, calls } = makeQuery({ reports: [], errors: [dirtyTree({ machine: null })] });
+    await runInstallCheckAlerts({ query, withTransaction });
+    assert.match(broadcastInsert(calls).params[1], /Member5（未知電腦）/);
+  });
+
+  it('never reads an error report as a machine\'s state', async () => {
+    const { query, withTransaction, calls } = makeQuery();
+    await runInstallCheckAlerts({ query, withTransaction });
+    const read = calls.find((c) => c.sql.includes('DISTINCT ON'));
+    assert.match(read.sql, /NOT starts_with\(COALESCE\(l\.trigger_kind, ''\), 'error_'\)/);
+    assert.match(read.sql, /NOT starts_with\(COALESCE\(d\.trigger_kind, ''\), 'error_'\)/);
   });
 });

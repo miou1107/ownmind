@@ -273,3 +273,33 @@ describe('renderAlertMessage — truncation algorithm correctness', () => {
     assert.ok(!body.includes('版本 '));
   });
 });
+
+describe('renderAlertMessage — an error event reads as something that happened (#222)', () => {
+  const failure = {
+    user_id: 5, user_name: 'Member5', machine: 'M5', check_name: 'upgrade_dirty_tree',
+    detail: 'tracked files modified', fix: '', client_version: '1.33.13',
+  };
+  const error = { ...failure, kind: 'error', occurred_at: '12/03 09:52' };
+
+  it('says the error happened and when', () => {
+    const { body } = renderAlertMessage([error]);
+    assert.match(body, /upgrade_dirty_tree 出錯/);
+    assert.match(body, /發生時間 12\/03 09:52/);
+    assert.doesNotMatch(body, /失敗/);
+  });
+
+  it('an error and a failing check of the same name stay two entries', () => {
+    const { title, body } = renderAlertMessage([failure, error]);
+    assert.match(title, /2 個新問題/);
+    assert.match(body, /upgrade_dirty_tree 失敗/);
+    assert.match(body, /upgrade_dirty_tree 出錯/);
+  });
+
+  it('the same error repeated on one machine names that machine once', () => {
+    const second = { ...error, occurred_at: '12/03 09:53' };
+    const { title, body } = renderAlertMessage([error, second]);
+    assert.match(title, /1 個新問題/);
+    assert.equal(body.split('Member5（M5）').length - 1, 1, 'machine listed more than once');
+    assert.match(body, /發生時間 12\/03 09:52、12\/03 09:53/);
+  });
+});

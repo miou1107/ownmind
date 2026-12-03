@@ -1,5 +1,18 @@
 # OwnMind 檔案結構
 
+## v1.33.16 修改（2026-12-03，錯誤紀錄各提醒一次，不再當成電腦現在的狀態，issue #222）
+
+db/035_install_check_error_alerts.sql (new)              — install_check_logs.error_alerted_at; error rows already stored are marked handled so the deploy replays nothing; partial index on pending error rows
+src/jobs/install-check-alerts.js                         — LATEST_REPORTS_SQL and its replay comparison leave out trigger_kind error_*; NEW_ERROR_EVENTS_SQL and CLAIM_ERRORS_SQL announce each error row once, inside the same transaction as the failure claims; a deactivated user's error row is claimed silently
+src/routes/debug.js                                      — an error_* upload (re)starts a 30 s timer instead of sweeping at once, so a burst from the client's error spool becomes one broadcast; other reports still sweep immediately
+src/lib/install-check-alert-message.js                   — an error event reads "<kind> 出錯" with its 發生時間 and never collapses into a failing check of the same name; a machine repeated in one entry is named once
+tests/install-check-error-report-real-db.test.js (new)   — against a real Postgres: an error does not hide the failure sent before it, each error row is announced once, a repeat is announced again, an error is never stored as a failing check, the message carries the Taipei time, rows from before the migration are not replayed
+tests/install-check-alerts-job.test.js                   — the fakes answer the error-event read; error rows announced, claimed silently for a deactivated user, skipped when another sweep claimed them, kept out of the state read, a machine-less row shown as 未知電腦
+tests/install-check-alert-message.test.js                — error entry wording, its separation from a failure of the same name, a repeated machine named once
+tests/install-check-alerts-wiring.test.js                — a burst of error uploads triggers one delayed sweep; a failing delayed sweep is logged, not thrown
+package.json, package-lock.json                         — version 1.33.16
+README.md, docs/README.zh-TW.md, docs/README.ja.md      — current version v1.33.16 and a latest-changes entry
+
 ## v1.33.15 修改（2026-12-03，補送的舊檢查結果不再觸發提醒，issue #221）
 
 scripts/install-helpers/self-check.cjs                   — uploadReport sends this run's report before draining the spool (and leaves the spool alone when the server refuses it); retrySpool marks the copy it uploads with replayed: true, a line written back stays unmarked

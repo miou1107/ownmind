@@ -73,6 +73,60 @@ describe('install-check alerting is wired to the upload', () => {
   });
 });
 
+describe('error uploads are swept together once they go quiet (#222)', () => {
+  const ERROR_BODY = {
+    ...VALID_BODY,
+    trigger: 'error_upgrade_dirty_tree',
+    checks: [{ name: 'upgrade_dirty_tree', status: 'fail', detail: 'tracked files modified' }],
+  };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  it('a burst of error uploads triggers one sweep after the delay, not one each', async () => {
+    let called = 0;
+    const deps = {
+      query: async () => ({ rows: [], rowCount: 0 }),
+      onReportStored: async () => { called += 1; },
+      errorSweepDelayMs: 40,
+    };
+    // One router, as in production: the timer lives in the router's closure.
+    const auth = (r, _res, next) => { r.user = { id: 3 }; next(); };
+    const router = createDebugRouter({ ...deps, auth });
+    const post = (body) => new Promise((resolve) => {
+      const req = {
+        method: 'POST', url: '/install-check', path: '/install-check',
+        originalUrl: '/api/debug/install-check', baseUrl: '/api/debug', headers: {}, body,
+      };
+      const res = {
+        statusCode: 200, setHeader() {}, getHeader() {},
+        status(c) { this.statusCode = c; return this; },
+        json(b) { resolve({ status: this.statusCode, body: b }); return this; },
+        send(b) { resolve({ status: this.statusCode, body: b }); return this; },
+        end(b) { resolve({ status: this.statusCode, body: b }); return this; },
+      };
+      router(req, res, () => resolve({ status: 500, body: null }));
+    });
+
+    for (let i = 0; i < 3; i += 1) {
+      const res = await post(ERROR_BODY);
+      assert.equal(res.status, 200);
+      await wait(10);
+    }
+    assert.equal(called, 0, 'no sweep while errors are still arriving');
+    await wait(80);
+    assert.equal(called, 1, 'the burst is swept once');
+  });
+
+  it('a failing delayed sweep is logged, not thrown', async () => {
+    const res = await callRoute({
+      query: async () => ({ rows: [], rowCount: 0 }),
+      onReportStored: async () => { throw new Error('alerting is broken'); },
+      errorSweepDelayMs: 5,
+    }, ERROR_BODY);
+    assert.equal(res.status, 200);
+    await wait(30);
+  });
+});
+
 describe('startup sweep', () => {
   it('src/index.js runs the sweep and swallows its failure', async () => {
     const { readFileSync } = await import('node:fs');

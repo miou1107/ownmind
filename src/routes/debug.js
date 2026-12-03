@@ -29,7 +29,24 @@ function isBeaconTrigger(trigger) {
  *   Stores into install_check_logs; the admin dashboard uses it to inspect
  *   each user's install health.
  */
-export function createDebugRouter({ query, auth, onReportStored }) {
+// #222 — the client drains its error spool one file per request, right after the
+// run's own report. Sweeping after each of those requests turned a burst of N
+// errors into N separate broadcasts. An error upload instead (re)starts this
+// timer, so the burst is announced together once it goes quiet. If the server
+// stops before the timer fires, the rows are still unannounced and the startup
+// sweep picks them up.
+const ERROR_SWEEP_DELAY_MS = 30_000;
+
+function isErrorTrigger(trigger) {
+  return typeof trigger === 'string' && trigger.startsWith('error_');
+}
+
+export function createDebugRouter({
+  query,
+  auth,
+  onReportStored,
+  errorSweepDelayMs = ERROR_SWEEP_DELAY_MS,
+}) {
   const router = Router();
   // Injected so the wiring is testable without a database. In production this is
   // the real evaluator, reading the same pool the route writes through.
@@ -37,6 +54,20 @@ export function createDebugRouter({ query, auth, onReportStored }) {
   // failures to announce it opens a transaction on the module-level pool. A route
   // test that wants no database at all has to pass `onReportStored`.
   const evaluateAlerts = onReportStored || (() => runInstallCheckAlerts({ query }));
+
+  let errorSweepTimer = null;
+  function scheduleErrorSweep() {
+    if (errorSweepTimer) clearTimeout(errorSweepTimer);
+    errorSweepTimer = setTimeout(async () => {
+      errorSweepTimer = null;
+      try {
+        await evaluateAlerts();
+      } catch (err) {
+        logger.error?.('install-check alert evaluation failed', { error: err?.message });
+      }
+    }, errorSweepDelayMs);
+    errorSweepTimer.unref?.();
+  }
 
   router.post('/install-check', auth, async (req, res) => {
     try {
@@ -124,10 +155,14 @@ export function createDebugRouter({ query, auth, onReportStored }) {
 
       // Alerting must never cost a report: the row is already committed, and a
       // failure here is logged rather than returned.
-      try {
-        await evaluateAlerts();
-      } catch (err) {
-        logger.error?.('install-check alert evaluation failed', { error: err?.message });
+      if (isErrorTrigger(trigger)) {
+        scheduleErrorSweep();
+      } else {
+        try {
+          await evaluateAlerts();
+        } catch (err) {
+          logger.error?.('install-check alert evaluation failed', { error: err?.message });
+        }
       }
 
       res.json({ ok: true });
