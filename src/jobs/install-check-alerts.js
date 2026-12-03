@@ -45,6 +45,10 @@ import { renderAlertMessage } from '../lib/install-check-alert-message.js';
 // replay read as its state, so its failures are still announced. The row is
 // stored either way. Reports from clients older than the marker carry no
 // `replayed` key and are read as before.
+//
+// #222 — an error report (trigger_kind `error_<kind>`, uploaded from the client's
+// error spool after the run's own report) is never a machine's state, here or in
+// the comparison below. It is an event, announced once by NEW_ERROR_EVENTS_SQL.
 const LATEST_REPORTS_SQL = `
   SELECT DISTINCT ON (l.user_id, l.machine)
          l.user_id,
@@ -59,6 +63,7 @@ const LATEST_REPORTS_SQL = `
     AND u.deactivated_at IS NULL
     AND jsonb_typeof(l.full_log->'checks') = 'array'
     AND jsonb_array_length(l.full_log->'checks') > 0
+    AND NOT starts_with(COALESCE(l.trigger_kind, ''), 'error_')
     AND (
       (l.full_log->>'replayed') IS DISTINCT FROM 'true'
       OR (
@@ -69,6 +74,7 @@ const LATEST_REPORTS_SQL = `
           WHERE d.user_id = l.user_id
             AND d.machine = l.machine
             AND (d.full_log->>'replayed') IS DISTINCT FROM 'true'
+            AND NOT starts_with(COALESCE(d.trigger_kind, ''), 'error_')
             AND jsonb_typeof(d.full_log->'checks') = 'array'
             AND jsonb_array_length(d.full_log->'checks') > 0
             AND d.ts >= l.ts
@@ -81,6 +87,40 @@ const LATEST_REPORTS_SQL = `
 // only validated as parseable, so a machine with a skewed clock (say, set to
 // 2027) would upload one report that outranks every later one and could never
 // announce a failure again. id is assigned by the server and only goes up.
+
+// #222 — error reports not yet announced. Each row is one event: the same error
+// happening twice is two rows and two announcements, which the state table (keyed
+// by check name, resolved only by a later passing check of that name) could not
+// express. occurred_at is the client's ts in Taipei time, for the message; it is
+// only shown, never compared. Rows of deactivated users or with no machine are
+// still returned so the sweep can mark them handled instead of reading them forever.
+// Oldest first and capped, so a backlog drains over a few sweeps.
+const NEW_ERROR_EVENTS_SQL = `
+  SELECT l.id,
+         l.user_id,
+         COALESCE(u.name, u.email) AS user_name,
+         l.machine,
+         l.client_version,
+         u.deactivated_at IS NOT NULL AS deactivated,
+         to_char(l.ts AT TIME ZONE 'Asia/Taipei', 'MM/DD HH24:MI') AS occurred_at,
+         l.full_log->'checks' AS checks
+  FROM install_check_logs l
+  JOIN users u ON u.id = l.user_id
+  WHERE l.error_alerted_at IS NULL
+    AND starts_with(COALESCE(l.trigger_kind, ''), 'error_')
+  ORDER BY l.id ASC
+  LIMIT 50
+`;
+
+// Claim error rows the same way CLAIM_SQL claims failures: only the rows this
+// run actually flipped may go in its broadcast, so overlapping sweeps cannot both
+// announce one error.
+const CLAIM_ERRORS_SQL = `
+  UPDATE install_check_logs
+  SET error_alerted_at = NOW()
+  WHERE id = ANY($1::bigint[]) AND error_alerted_at IS NULL
+  RETURNING id
+`;
 
 const KNOWN_STATE_SQL = `
   SELECT user_id, machine, check_name, detail, announced_at, resolved_at
@@ -153,10 +193,12 @@ export async function runInstallCheckAlerts({
   query = defaultQuery,
   withTransaction = defaultWithTransaction,
 } = {}) {
-  const [reportsResult, stateResult] = await Promise.all([
+  const [reportsResult, stateResult, errorsResult] = await Promise.all([
     query(LATEST_REPORTS_SQL),
     query(KNOWN_STATE_SQL),
+    query(NEW_ERROR_EVENTS_SQL),
   ]);
+  const errorRows = errorsResult?.rows ?? [];
 
   const { newFailures, resolved, detailChanges } = evaluateFailures({
     reports: reportsResult.rows,
@@ -176,7 +218,7 @@ export async function runInstallCheckAlerts({
     await query(UPDATE_DETAIL_SQL, [row.user_id, row.machine, row.check_name, row.detail]);
   }
 
-  if (newFailures.length === 0) {
+  if (newFailures.length === 0 && errorRows.length === 0) {
     return { announced: 0, omitted: 0, broadcast_id: null };
   }
 
@@ -215,13 +257,26 @@ export async function runInstallCheckAlerts({
       if (claim.rowCount > 0) claimed.push(failure);
     }
 
+    // #222 — error rows are claimed after the failures, always in that order, so
+    // two sweeps take their locks in the same sequence. A row of a deactivated
+    // user is claimed and stays silent: nobody acts on it, and leaving it
+    // unclaimed would have every later sweep read it again.
+    if (errorRows.length > 0) {
+      const claim = await client.query(CLAIM_ERRORS_SQL, [errorRows.map((row) => row.id)]);
+      const claimedIds = new Set((claim.rows ?? []).map((row) => String(row.id)));
+      for (const row of errorRows) {
+        if (!claimedIds.has(String(row.id)) || row.deactivated) continue;
+        claimed.push(...errorEvents(row));
+      }
+    }
+
     if (claimed.length === 0) {
       return {
         result: { announced: 0, omitted: 0, broadcast_id: null },
         log: {
           level: 'info',
-          message: 'install-check-alerts: every new failure was claimed by another run',
-          meta: { count: newFailures.length },
+          message: 'install-check-alerts: nothing left to announce after claiming',
+          meta: { failures: newFailures.length, errors: errorRows.length },
         },
       };
     }
@@ -266,6 +321,28 @@ export async function runInstallCheckAlerts({
   else logger.info(log.message, log.meta);
 
   return result;
+}
+
+/**
+ * One error row as the entries the message renders. The client puts the error's
+ * kind as the single failing check; anything else in `checks` is ignored.
+ * @param {{user_id: number, user_name: string, machine: string|null, client_version: string|null, occurred_at: string|null, checks: any}} row
+ */
+function errorEvents(row) {
+  const checks = Array.isArray(row.checks) ? row.checks : [];
+  return checks
+    .filter((check) => check && typeof check.name === 'string' && check.status === 'fail')
+    .map((check) => ({
+      kind: 'error',
+      user_id: row.user_id,
+      user_name: row.user_name,
+      machine: row.machine || '未知電腦',
+      check_name: check.name,
+      detail: typeof check.detail === 'string' ? check.detail : '',
+      fix: '',
+      client_version: row.client_version || '',
+      occurred_at: row.occurred_at || '',
+    }));
 }
 
 export default runInstallCheckAlerts;

@@ -28,8 +28,11 @@ export { BROADCAST_BODY_LIMIT, DELIVERY_MAX_LINES, DELIVERY_MAX_CHARS };
 
 const MACHINE_SEPARATOR = '、';
 
+// #222 — an error event (kind 'error') is something that happened once on a
+// machine, not a check that is failing now. It never collapses into a failure of
+// the same name, and its entry says when it happened.
 function groupKey(failure) {
-  return JSON.stringify([failure.check_name, failure.detail]);
+  return JSON.stringify([failure.kind === 'error' ? 'error' : 'state', failure.check_name, failure.detail]);
 }
 
 function buildEntries(newFailures) {
@@ -39,16 +42,20 @@ function buildEntries(newFailures) {
     const key = groupKey(failure);
     if (!groups.has(key)) {
       groups.set(key, {
+        kind: failure.kind === 'error' ? 'error' : 'state',
+        times: new Set(),
         check_name: failure.check_name,
         detail: failure.detail,
         fix: failure.fix,
-        machines: [],
+        machines: new Set(),
         versions: new Set(),
       });
     }
     const group = groups.get(key);
-    group.machines.push(`${failure.user_name}（${failure.machine}）`);
+    // A Set: the same error repeated on one machine in one burst names it once.
+    group.machines.add(`${failure.user_name}（${failure.machine}）`);
     if (failure.client_version) group.versions.add(failure.client_version);
+    if (failure.occurred_at) group.times.add(failure.occurred_at);
     if (!group.fix && failure.fix) group.fix = failure.fix;
   }
 
@@ -57,10 +64,11 @@ function buildEntries(newFailures) {
   // which client version) come before the free prose that explains it.
   return [...groups.values()].map((group) => {
     const fields = [
-      `${oneLine(group.check_name)} 失敗`,
-      group.machines.map(oneLine).join(MACHINE_SEPARATOR),
+      `${oneLine(group.check_name)} ${group.kind === 'error' ? '出錯' : '失敗'}`,
+      [...group.machines].map(oneLine).join(MACHINE_SEPARATOR),
     ];
     if (group.versions.size > 0) fields.push(`版本 ${[...group.versions].join(MACHINE_SEPARATOR)}`);
+    if (group.times.size > 0) fields.push(`發生時間 ${[...group.times].join(MACHINE_SEPARATOR)}`);
     const detail = oneLine(group.detail);
     if (detail) fields.push(detail);
     const fix = oneLine(group.fix);
