@@ -33,6 +33,18 @@ import { renderAlertMessage } from '../lib/install-check-alert-message.js';
 // Beacon rows (install_started and friends) are emitted before the checks run
 // and carry none; letting one win would mark every open problem resolved at the
 // start of the next upgrade.
+//
+// #221 — a report marked `replayed` waited in the client's spool and was uploaded
+// later. Its id is newer than its content, so it may decide the machine's state
+// only when no report sent on the spot is as recent by the client's own ts (both
+// timestamps come from the same machine's clock) and its ts is not in the future.
+// Otherwise a report written while the API key was unreadable, delivered after
+// the machine had recovered, announced failures the machine no longer had. A
+// machine whose only working upload path is the replay (its background checks
+// always spool, the session-start hook delivers them) still has its newest
+// replay read as its state, so its failures are still announced. The row is
+// stored either way. Reports from clients older than the marker carry no
+// `replayed` key and are read as before.
 const LATEST_REPORTS_SQL = `
   SELECT DISTINCT ON (l.user_id, l.machine)
          l.user_id,
@@ -47,6 +59,22 @@ const LATEST_REPORTS_SQL = `
     AND u.deactivated_at IS NULL
     AND jsonb_typeof(l.full_log->'checks') = 'array'
     AND jsonb_array_length(l.full_log->'checks') > 0
+    AND (
+      (l.full_log->>'replayed') IS DISTINCT FROM 'true'
+      OR (
+        l.ts <= NOW()
+        AND NOT EXISTS (
+          SELECT 1
+          FROM install_check_logs d
+          WHERE d.user_id = l.user_id
+            AND d.machine = l.machine
+            AND (d.full_log->>'replayed') IS DISTINCT FROM 'true'
+            AND jsonb_typeof(d.full_log->'checks') = 'array'
+            AND jsonb_array_length(d.full_log->'checks') > 0
+            AND d.ts >= l.ts
+        )
+      )
+    )
   ORDER BY l.user_id, l.machine, l.id DESC
 `;
 // Recency is l.id, not l.ts. ts is whatever the client put in the payload and is

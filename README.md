@@ -4,7 +4,7 @@ Personalized persistent memory for AI
 
 **Website**: https://miou1107.github.io/ownmind/
 
-**Current version: v1.33.14** · see [CHANGELOG](CHANGELOG.md) for details
+**Current version: v1.33.15** · see [CHANGELOG](CHANGELOG.md) for details
 
 # OwnMind — Cross-platform AI Memory & Iron-Rule Enforcement System
 
@@ -42,6 +42,7 @@ AI is powerful but **has no long-term memory by design**, and different models (
 
 ### Pain Point 1: Re-explaining preferences in every new conversation
 
+- **Admins no longer get alerts about problems a computer has already recovered from** — a self-check report that could not be sent used to wait on the computer and go out later, and the server took that late report as the computer's current state. Late reports are now marked and sent after the current one, and a late report older than the computer's latest direct report no longer decides whether an alert goes out. Clients update themselves; the server needs to be deployed. `v1.33.15`
 - **Long-running hosts such as Hermes are no longer reported as "usage collection stopped"** — the OwnMind connection used to report only when its host started, so Hermes, running for weeks on a server, looked silent; it now reports again every 24 hours while it stays up. `v1.33.14`
 - **OwnMind's server and database now have memory caps** — the server is capped at 512 MB and the database at 1 GB. If either one starts using too much memory, only that one is stopped and restarted; the other company services on the same host keep running. Nothing to update on your computer. `v1.33.13`
 - **Six problems colleagues met after installing OwnMind are fixed** — the zero-touch install review on 2026-10-24 found six problems that only show up after a colleague has installed (#200). On a Mac that had no Node.js, Cursor now starts OwnMind with the Node.js the installer downloaded, so memories appear in Cursor. When a company network blocks GitHub, the installer downloads from the OwnMind server instead. A computer that gets git after OwnMind gets the pre-commit checks on its next auto-update. With usage collection turned off, the self-check no longer reports a failure. A colleague who reinstalled successfully but has not opened a new conversation shows yellow on the team page instead of red. A new conversation waits at most 5 seconds for memories and otherwise uses the copy saved on the computer. Clients update themselves; the team page light changes once the server is deployed. `v1.33.12`
