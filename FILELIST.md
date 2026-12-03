@@ -1,5 +1,14 @@
 # OwnMind 檔案結構
 
+## v1.33.15 修改（2026-12-03，補送的舊檢查結果不再觸發提醒，issue #221）
+
+scripts/install-helpers/self-check.cjs                   — uploadReport sends this run's report before draining the spool (and leaves the spool alone when the server refuses it); retrySpool marks the copy it uploads with replayed: true, a line written back stays unmarked
+src/jobs/install-check-alerts.js                         — LATEST_REPORTS_SQL lets a replayed row decide a machine's state only when no direct report from that machine is as recent by its own ts, and never when its ts is in the future
+tests/spool-replay-marks-report.test.js (new)            — this run's report goes first and unmarked, the spooled one follows with replayed: true; a refused run leaves the spool; a failed replay is written back without the marker
+tests/install-check-replayed-report-real-db.test.js (new) — against a real Postgres: a replay older than a direct report or dated in the future announces nothing; a replay newer than every direct report, a machine known only through replays, and an unmarked failure still announce
+package.json, package-lock.json                         — version 1.33.15
+README.md, docs/README.zh-TW.md, docs/README.ja.md      — current version v1.33.15 and a latest-changes entry
+
 ## v1.33.14 修改（2026-12-01，Hermes 這類長時間運作的工具每 24 小時回報一次，issue #218）
 
 mcp/lib/daily-heartbeat.js (new)                         — schedules one more heartbeat every 24 hours while the MCP stays up; skipped on self-check starts; the timer is unref'd so it never keeps the host open

@@ -1577,7 +1577,12 @@ async function retrySpool(apiUrl, apiKey, opts = {}) {
     let report;
     try { report = JSON.parse(line); } catch { continue; /* broken line — drop it */ }
     try {
-      const r = await postReport(report, apiUrl, apiKey);
+      // #221 — a spooled report describes the machine as it was when it was written, not
+      // as it is now, and it reaches the server just before this run's own report. Without
+      // the marker the server takes it as the machine's current state and announces
+      // failures the machine no longer has. Marked on the copy that is sent only, so a line
+      // written back below is the original plus its attempt counter.
+      const r = await postReport({ ...report, replayed: true }, apiUrl, apiKey);
       if (r.ok) {
         retried++;
         continue; // upload succeeded, do not write back to the spool
@@ -1779,24 +1784,31 @@ async function uploadReport(report, apiUrl, apiKey, opts = {}) {
   if (fs.existsSync(NO_UPLOAD_FLAG)) {
     return { skipped: true, reason: 'opt_out_flag' };
   }
-  // First try to retransmit any previously spooled reports (this is where Bob's reports
-  // catch up after he replaces the bad key and re-runs).
-  const retryResult = await retrySpool(apiUrl, apiKey, opts);
-
   if (!apiUrl || !apiKey) {
     const spooled = appendSpool(report, opts);
-    return { skipped: true, reason: 'no_credentials', spooled, retried: retryResult.retried };
+    return { skipped: true, reason: 'no_credentials', spooled, retried: 0 };
   }
+  // #221 — this run's own report goes first, the spool after it. The server reads a
+  // replayed report as the machine's current state only when nothing sent on the spot is
+  // newer (by the report's own ts), and it evaluates alerts after every insert. Sending the
+  // old reports first gave them a moment as the newest row, which was enough to announce
+  // failures the machine had already recovered from.
+  let result;
   try {
     const r = await postReport(report, apiUrl, apiKey);
-    if (r.ok) return { ok: true, status: r.status, retried: retryResult.retried };
-    // 401 / 403 / 5xx → spool it, don't drop.
-    const spooled = appendSpool(report, opts);
-    return { ok: false, status: r.status, spooled, retried: retryResult.retried };
+    if (!r.ok) {
+      // 401 / 403 / 5xx → spool it, don't drop. The server just refused this run, so the
+      // spool is left for the next one rather than retried against the same answer.
+      return { ok: false, status: r.status, spooled: appendSpool(report, opts), retried: 0 };
+    }
+    result = { ok: true, status: r.status };
   } catch (e) {
-    const spooled = appendSpool(report, opts);
-    return { ok: false, error: sanitizePath(e?.message || String(e)), spooled, retried: retryResult.retried };
+    return { ok: false, error: sanitizePath(e?.message || String(e)), spooled: appendSpool(report, opts), retried: 0 };
   }
+  // Now retransmit anything spooled earlier (this is where Bob's reports catch up after he
+  // replaces the bad key and re-runs).
+  const retryResult = await retrySpool(apiUrl, apiKey, opts);
+  return { ...result, retried: retryResult.retried };
 }
 
 function parseArgs(argv) {
