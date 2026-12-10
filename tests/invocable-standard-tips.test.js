@@ -24,6 +24,8 @@ import {
   validateInvocableMetadata,
   buildInvocableStandards,
   hintsFromStandards,
+  splitInvocableStandards,
+  standardsFromPayload,
 } from '../shared/invocable-standards.js';
 import { TIPS, getRandomTip } from '../shared/tips.js';
 import { tempDir } from './helpers/temp-dir.js';
@@ -234,7 +236,7 @@ describe('getRandomTip — what the user actually sees', () => {
 describe('wiring — the three places the list has to travel through', () => {
   it('the init response carries the list, in compact mode too', () => {
     const src = read('src/routes/memory.js');
-    assert.match(src, /const invocableStandards = buildInvocableStandards\(teamStandards\)/);
+    assert.match(src, /splitInvocableStandards\(buildInvocableStandards\(teamStandards\)\)/);
 
     // Every caller asks for compact, so a field conditioned on it is a field nobody receives
     // (v1.26.141). Pinning one spelling — `...(!compact && {` — leaves `compact ? {} : {`
@@ -291,7 +293,7 @@ describe('wiring — the three places the list has to travel through', () => {
 
   it('the MCP captures the list when it does see an init response', () => {
     const src = read('mcp/index.js');
-    assert.match(src, /currentInvocableHints = hintsFromStandards\(data\.invocable_standards\)/);
+    assert.match(src, /currentInvocableHints = hintsFromStandards\(standardsFromPayload\(data\), TIP_PROJECT_ALIASES\)/);
   });
 
   it('nothing clears the MCP hints between calls', () => {
@@ -343,5 +345,108 @@ describe('wiring — the three places the list has to travel through', () => {
     assert.equal(helpers.readHookInitPayload(account), null, 'the other writer’s shape must be refused');
 
     await fsp.rm(dir, { recursive: true, force: true });
+  });
+});
+
+// Issue: a colleague who never works on idaytour was told 「想知道 idaytour 發版前要先檢查什麼…」.
+// Team standards are company-wide, so every askable sentence reached every member, whatever
+// they were working on. `invocation_projects` lets a standard say which projects its sentence
+// belongs to; the tip only draws it inside one of them.
+describe('invocation_projects — a project standard is only advertised inside that project', () => {
+  const IDAY_HINT = '想知道 idaytour 發版前要先檢查什麼，跟我說「發版前的檢查」就可以';
+  const scopedRow = (projects) => standardRow({
+    id: 900,
+    metadata: { user_invocable: true, invocation_hint: IDAY_HINT, invocation_projects: projects },
+  });
+
+  it('validation accepts a list of project names', () => {
+    assert.equal(validateInvocableMetadata(
+      { user_invocable: true, invocation_hint: IDAY_HINT, invocation_projects: ['idaytour'] }, 'team_standard').ok, true);
+  });
+
+  it('validation refuses anything that is not a non-empty list of names', () => {
+    for (const projects of ['idaytour', [], [''], ['  '], [42], ['a\nb'], ['x'.repeat(201)]]) {
+      const result = validateInvocableMetadata(
+        { user_invocable: true, invocation_hint: IDAY_HINT, invocation_projects: projects }, 'team_standard');
+      assert.equal(result.ok, false, `${JSON.stringify(projects)} must not pass`);
+      assert.match(result.error, /invocation_projects/);
+    }
+  });
+
+  it('validation refuses projects on a standard that is not askable — it would scope nothing', () => {
+    const result = validateInvocableMetadata({ invocation_projects: ['idaytour'] }, 'team_standard');
+    assert.equal(result.ok, false);
+    assert.match(result.error, /invocation_projects/);
+  });
+
+  it('the payload carries the projects, normalised', () => {
+    const [entry] = buildInvocableStandards([scopedRow([' IdayTour ', 'idaytour'])]);
+    assert.deepEqual(entry.projects, ['idaytour']);
+  });
+
+  it('an unscoped standard carries no projects key, so older clients see the same shape', () => {
+    const [entry] = buildInvocableStandards([standardRow()]);
+    assert.equal('projects' in entry, false);
+  });
+
+  it('a scoped sentence is dropped outside its project', () => {
+    const payload = buildInvocableStandards([standardRow(), scopedRow(['idaytour'])]);
+    assert.deepEqual(hintsFromStandards(payload, ['vinutes']), [HINT]);
+  });
+
+  it('a scoped sentence is dropped when the project is unknown', () => {
+    const payload = buildInvocableStandards([standardRow(), scopedRow(['idaytour'])]);
+    assert.deepEqual(hintsFromStandards(payload), [HINT]);
+    assert.deepEqual(hintsFromStandards(payload, []), [HINT]);
+  });
+
+  it('a scoped sentence is kept inside its project, whichever alias matches, any case', () => {
+    const payload = buildInvocableStandards([standardRow(), scopedRow(['idaytour'])]);
+    assert.deepEqual(hintsFromStandards(payload, ['bot', 'IDAYTOUR']), [HINT, IDAY_HINT]);
+  });
+
+  it('the session-start hook never shows the scoped sentence outside the project', async () => {
+    const { renderSessionContext } = await import('../hooks/lib/render-session-context.js');
+    const data = { server_version: '1.33.18', scoped_invocable_standards: buildInvocableStandards([scopedRow(['idaytour'])]) };
+    for (let i = 0; i < 300; i++) {
+      assert.ok(!renderSessionContext(data, [], { project: 'vinutes' }).includes(IDAY_HINT));
+    }
+    let seen = false;
+    for (let i = 0; i < 300 && !seen; i++) {
+      seen = renderSessionContext(data, [], { project: 'idaytour' }).includes(IDAY_HINT);
+    }
+    assert.ok(seen, 'inside idaytour the sentence never came up in 300 renders');
+  });
+
+  it('the MCP filters by the directory it was started in', () => {
+    const src = read('mcp/index.js');
+    assert.match(src, /hintsFromStandards\(standardsFromPayload\(data\), TIP_PROJECT_ALIASES\)/);
+    assert.match(src, /hintsFromStandards\(standardsFromPayload\(payload\), TIP_PROJECT_ALIASES\)/);
+  });
+
+  it('a client too old to filter never receives a scoped standard', () => {
+    const { unscoped, scoped } = splitInvocableStandards(
+      buildInvocableStandards([standardRow(), scopedRow(['idaytour'])]));
+    assert.deepEqual(unscoped.map((s) => s.hint), [HINT]);
+    assert.deepEqual(scoped.map((s) => s.hint), [IDAY_HINT]);
+    const src = read('src/routes/memory.js');
+    assert.match(src, /^\s*scoped_invocable_standards: scopedInvocableStandards,$/m);
+  });
+
+  it('new clients read both keys', () => {
+    const payload = { invocable_standards: [{ hint: HINT }], scoped_invocable_standards: [{ hint: IDAY_HINT, projects: ['idaytour'] }] };
+    assert.deepEqual(hintsFromStandards(standardsFromPayload(payload), ['idaytour']), [HINT, IDAY_HINT]);
+    assert.deepEqual(standardsFromPayload(null), []);
+    assert.deepEqual(standardsFromPayload({ invocable_standards: 'x' }), []);
+  });
+
+  it('the same sentence scoped to two projects stays two entries', () => {
+    const rows = [scopedRow(['idaytour']), { ...scopedRow(['foo']), id: 901 }];
+    assert.equal(buildInvocableStandards(rows).length, 2);
+  });
+
+  it('a broken scope on one row does not hide the same sentence on a good row', () => {
+    const rows = [scopedRow('broken'), { ...scopedRow(['idaytour']), id: 901 }];
+    assert.deepEqual(buildInvocableStandards(rows).map((s) => s.id), [901]);
   });
 });
