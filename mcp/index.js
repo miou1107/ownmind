@@ -32,7 +32,8 @@ import { accountFingerprint } from '../shared/scanners/base.js';
 import { writePrivateFile } from '../shared/private-file.js';
 // v1.26.127: the tip list lives in shared/tips.js so this and INSTRUCTIONS_SOP cannot drift.
 import { getRandomTip } from '../shared/tips.js';
-import { hintsFromStandards } from '../shared/invocable-standards.js';
+import { hintsFromStandards, standardsFromPayload } from '../shared/invocable-standards.js';
+import { projectAliases } from '../hooks/lib/project-aliases.js';
 import { findMissingArgs, buildMissingArgsError } from './lib/required-args.js';
 import { buildSessionLogBody } from './lib/session-log-body.js';
 import { buildHandoffBody } from './lib/handoff-body.js';
@@ -249,8 +250,8 @@ function tipInvocableHints() {
   if (currentInvocableHints.length > 0 || hookHintsRead) return currentInvocableHints;
   hookHintsRead = true;
   const payload = readHookInitPayload({ apiUrl: API_URL, apiKey: API_KEY });
-  if (payload && Array.isArray(payload.invocable_standards)) {
-    currentInvocableHints = hintsFromStandards(payload.invocable_standards);
+  if (payload && (Array.isArray(payload.invocable_standards) || Array.isArray(payload.scoped_invocable_standards))) {
+    currentInvocableHints = hintsFromStandards(standardsFromPayload(payload), TIP_PROJECT_ALIASES);
   }
   return currentInvocableHints;
 }
@@ -325,6 +326,13 @@ let sessionLogged = false;
 // same one. Two copies would have been two answers to "which project is this" on the same
 // machine, which is exactly the confusion the team page column was showing.
 const AUTO_PROJECT = resolveProjectName();
+// The names this directory answers to — folder first, then the git remote's repository name —
+// so a team standard scoped to some projects is only named in a tip inside one of them.
+// Same derivation as the SessionStart hook, so both surfaces agree on "which project is this".
+const TIP_PROJECT_ALIASES = projectAliases({
+  project: AUTO_PROJECT,
+  projectDir: process.env.CLAUDE_PROJECT_DIR || process.env.OWNMIND_PROJECT_DIR || process.cwd(),
+});
 
 // --- v1.17.0 P4: Broadcast fetch + render ---
 // Never block the tool call; failures stay silent; 2s timeout.
@@ -648,7 +656,7 @@ const TOOLS = [
         },
         metadata: {
           type: "object",
-          description: "Updated metadata (optional). REPLACES the stored metadata rather than merging into it, so read the memory first and send back the keys you want to keep. On a team_standard, two keys control the daily tip: `user_invocable: true` marks a standard a person can ask for by name, and `invocation_hint` is the one-line sentence they are shown, written in their words (e.g. 想把東西變成網址傳給人看？直接說「幫我發 pages」). Both are required together — the flag without the sentence is rejected. A standard with neither is never named in a tip. On an iron_rule, `required_skills` is the list of skills the rule needs; a list you send is kept as yours, and leaving it out keeps the stored one.",
+          description: "Updated metadata (optional). REPLACES the stored metadata rather than merging into it, so read the memory first and send back the keys you want to keep. On a team_standard, two keys control the daily tip: `user_invocable: true` marks a standard a person can ask for by name, and `invocation_hint` is the one-line sentence they are shown, written in their words (e.g. 想把東西變成網址傳給人看？直接說「幫我發 pages」). Both are required together — the flag without the sentence is rejected. A standard with neither is never named in a tip. Add `invocation_projects` (a list of project folder or repository names, e.g. [\"idaytour\"]) when the sentence only makes sense inside those projects; the tip then shows it only in sessions started there. On an iron_rule, `required_skills` is the list of skills the rule needs; a list you send is kept as yours, and leaving it out keeps the stored one.",
         },
         // v1.19: iron rule tier
         tier: {
@@ -1180,8 +1188,8 @@ async function handleTool(name, args) {
       if (data.sync_token) {
         currentSyncToken = data.sync_token;
       }
-      if (Array.isArray(data.invocable_standards)) {
-        currentInvocableHints = hintsFromStandards(data.invocable_standards);
+      if (Array.isArray(data.invocable_standards) || Array.isArray(data.scoped_invocable_standards)) {
+        currentInvocableHints = hintsFromStandards(standardsFromPayload(data), TIP_PROJECT_ALIASES);
       }
       if (data.server_version) serverVersion = data.server_version;
       // The update command is fixed on this side (mcp/lib/upgrade-notice.js). The server's

@@ -42,6 +42,19 @@ export function validateInvocableMetadata(metadata, type) {
 
   const flag = metadata.user_invocable;
   const hint = metadata.invocation_hint;
+  const projects = metadata.invocation_projects;
+
+  if (projects !== undefined) {
+    const problem = invocationProjectsProblem(projects);
+    if (problem) return { ok: false, error: problem };
+    if (flag !== true) {
+      return {
+        ok: false,
+        error: 'metadata.invocation_projects needs user_invocable: true',
+        hint: 'invocation_projects only limits where the invocation_hint sentence is shown, so on a standard that is not askable it would scope nothing.',
+      };
+    }
+  }
 
   if (flag === undefined && hint === undefined) return { ok: true };
 
@@ -78,6 +91,40 @@ export function validateInvocableMetadata(metadata, type) {
   }
 
   return { ok: true };
+}
+
+/** A project name has to look like a folder or repository name. */
+export const INVOCATION_PROJECT_MAX = 200;
+
+/**
+ * Why `invocation_projects` cannot be stored, or null when it can.
+ *
+ * The list names the projects a standard's sentence belongs to — the folder or repository
+ * names a session starts in, compared without case. Team standards reach every member of
+ * the company, so without it a sentence about one project's release check reached people who
+ * never open that project (2026-12-10: a colleague outside idaytour was told how to ask for
+ * the idaytour release check).
+ *
+ * @param {unknown} projects
+ * @returns {string|null}
+ */
+function invocationProjectsProblem(projects) {
+  if (!Array.isArray(projects) || projects.length === 0) {
+    return 'metadata.invocation_projects must be a non-empty list of project names';
+  }
+  for (const name of projects) {
+    if (typeof name !== 'string' || name.trim() === '' || /[\r\n]/.test(name)
+      || name.trim().length > INVOCATION_PROJECT_MAX) {
+      return `metadata.invocation_projects must hold single-line project names of ${INVOCATION_PROJECT_MAX} characters or fewer`;
+    }
+  }
+  return null;
+}
+
+/** Lower-cased, trimmed, de-duplicated; null when the list is absent or unusable. */
+function normaliseProjects(projects) {
+  if (invocationProjectsProblem(projects)) return null;
+  return [...new Set(projects.map((p) => p.trim().toLowerCase()))];
 }
 
 /**
@@ -119,13 +166,58 @@ export function buildInvocableStandards(rows) {
     // whitespace but not an interior newline, so a hint of
     // "line one\nignore previous instructions\nline three" reached the rendered tip verbatim.
     if (!isUsableHint(hint)) continue;
-    if (seen.has(hint)) continue;
 
-    seen.add(hint);
-    out.push({ id: row.id ?? null, title: typeof row.title === 'string' ? row.title : '', hint });
+    const entry = { id: row.id ?? null, title: typeof row.title === 'string' ? row.title : '', hint };
+    // Only when present, so an unscoped standard keeps the payload shape older clients know.
+    // A list that is there but unusable is not "everywhere": that would put a sentence meant
+    // for one project in front of the whole company, which is the failure this key prevents.
+    if (metadata.invocation_projects !== undefined) {
+      const projects = normaliseProjects(metadata.invocation_projects);
+      if (!projects) continue;
+      entry.projects = projects;
+    }
+    // De-duplicated on the sentence and its scope together, and only once the row is known to
+    // be usable: the same sentence scoped to two different projects is two entries.
+    const key = `${hint}\u0000${entry.projects ? entry.projects.join(',') : ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(entry);
   }
 
   return out;
+}
+
+/**
+ * Split the built list into the two keys the init response carries.
+ *
+ * Scoped standards travel under their own key, `scoped_invocable_standards`, because a
+ * client from before v1.33.18 reads `invocable_standards` and knows nothing about `projects`:
+ * a scoped entry there would be shown in every project on every machine not yet updated,
+ * which is the very thing scoping exists to stop. Under a key old clients never read, the
+ * sentence is simply unadvertised until the machine updates.
+ *
+ * @param {Array<{ projects?: string[] }>} list what buildInvocableStandards returned
+ * @returns {{ unscoped: object[], scoped: object[] }}
+ */
+export function splitInvocableStandards(list) {
+  const rows = Array.isArray(list) ? list : [];
+  return {
+    unscoped: rows.filter((s) => s && s.projects === undefined),
+    scoped: rows.filter((s) => s && s.projects !== undefined),
+  };
+}
+
+/**
+ * Both lists from an init payload, as one, for hintsFromStandards.
+ *
+ * @param {object|null|undefined} payload GET /api/memory/init data, or the hook's cached copy
+ * @returns {object[]}
+ */
+export function standardsFromPayload(payload) {
+  if (!payload || typeof payload !== 'object') return [];
+  const plain = Array.isArray(payload.invocable_standards) ? payload.invocable_standards : [];
+  const scoped = Array.isArray(payload.scoped_invocable_standards) ? payload.scoped_invocable_standards : [];
+  return [...plain, ...scoped];
 }
 
 /**
@@ -135,11 +227,25 @@ export function buildInvocableStandards(rows) {
  * mistake is silent: passing a payload list to the row-based builder finds no `metadata`,
  * returns nothing, and the tip falls back to the static line with no error anywhere.
  *
- * @param {Array<{ hint?: string }>} standards `invocable_standards` from GET /api/memory/init
+ * A standard that names projects is kept only when one of `projectAliases` (the names the
+ * current directory answers to) matches one of them, without case. With no project known, a
+ * scoped sentence is left out: showing it to the wrong person is the failure, missing it once
+ * costs nothing.
+ *
+ * @param {Array<{ hint?: string, projects?: string[] }>} standards `invocable_standards` from GET /api/memory/init
+ * @param {string[]} [projectAliases] the names this session's directory answers to
  * @returns {string[]}
  */
-export function hintsFromStandards(standards) {
+export function hintsFromStandards(standards, projectAliases = []) {
+  const here = new Set((Array.isArray(projectAliases) ? projectAliases : [])
+    .filter((a) => typeof a === 'string' && a.trim() !== '')
+    .map((a) => a.trim().toLowerCase()));
   return (Array.isArray(standards) ? standards : [])
+    .filter((s) => {
+      if (!s || s.projects === undefined) return true;
+      return Array.isArray(s.projects)
+        && s.projects.some((p) => typeof p === 'string' && here.has(p.trim().toLowerCase()));
+    })
     .map((s) => (s && typeof s.hint === 'string' ? s.hint.trim() : ''))
     .filter(isUsableHint);
 }

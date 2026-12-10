@@ -31,7 +31,7 @@ import {
 } from '../../shared/helpers.js';
 import { HOOK_CONTEXT_TYPES, tallyHookContext } from '../../shared/hook-context.js';
 import { resolveWritableMemory } from '../utils/memory-write-access.js';
-import { buildInvocableStandards, validateInvocableMetadata } from '../../shared/invocable-standards.js';
+import { buildInvocableStandards, splitInvocableStandards, validateInvocableMetadata } from '../../shared/invocable-standards.js';
 import {
   resolveRequiredSkills, requiredSkillsOf, requiredSkillsNote,
 } from '../../shared/required-skills.js';
@@ -680,7 +680,10 @@ router.get('/init', async (req, res) => {
 
     // Team standards summary.
     const teamStandardsDigest = teamStandards.map(r => `[團隊] ${r.title}`).join('\n');
-    const invocableStandards = buildInvocableStandards(teamStandards);
+    // v1.33.18: a standard scoped to some projects rides under its own key, so a client too
+    // old to filter by project never receives it (see splitInvocableStandards).
+    const { unscoped: invocableStandards, scoped: scopedInvocableStandards } =
+      splitInvocableStandards(buildInvocableStandards(teamStandards));
 
     // Sync token
     const syncToken = await generateSyncToken(req.user.id);
@@ -964,6 +967,7 @@ router.get('/init', async (req, res) => {
       // Sent in compact mode too — every caller asks for compact, and a field only the
       // non-compact response carries is a field nobody receives (v1.26.141).
       invocable_standards: invocableStandards,
+      scoped_invocable_standards: scopedInvocableStandards,
       // Task 5 (gate-message-i18n): the account's locale preference, or null when never set
       // / cleared back to 'auto'. hooks/lib/locale.js reads this at cache.data.locale and
       // ignores anything that is not exactly zh|en|ja — null included — falling through to

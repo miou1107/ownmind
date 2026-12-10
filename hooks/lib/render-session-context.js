@@ -9,7 +9,7 @@
  */
 
 import { getRandomTip } from '../../shared/tips.js';
-import { hintsFromStandards } from '../../shared/invocable-standards.js';
+import { hintsFromStandards, standardsFromPayload } from '../../shared/invocable-standards.js';
 import { bugReportNotificationLines } from './bug-report-notifications.js';
 import { missingSkillContextLines } from './missing-skills.js';
 import { t as translate } from './i18n.js';
@@ -452,9 +452,13 @@ export function renderSessionContext(data, broadcasts, {
   // — on the one guard the whole change leans on. The templates use the same framing.
   // v1.26.148 (issue #85): where the company has marked standards as askable, the tip says
   // one of those instead of announcing that team standards exist. The list rides on the init
-  // response the hook already has, so this costs no extra call.
+  // response the hook already has, so this costs no extra call. A standard scoped to some
+  // projects (invocation_projects) is only drawn when this directory is one of them.
   lines.push('Tip (relay this one — translate it if you are speaking another language, but keep any quoted '
-    + 'phrase the user is meant to say exactly as written, and do not compose your own): ' + tip({ invocableHints: hintsFromStandards(d.invocable_standards) }));
+    + 'phrase the user is meant to say exactly as written, and do not compose your own): ' + tip({ invocableHints: hintsFromStandards(standardsFromPayload({
+      invocable_standards: d.invocable_standards,
+      scoped_invocable_standards: d.scoped_invocable_standards,
+    }), aliases) }));
 
   return lines.join('\n');
 }

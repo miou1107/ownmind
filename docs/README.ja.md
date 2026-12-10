@@ -4,7 +4,7 @@ Personalized persistent memory for AI
 
 **ウェブサイト**：https://miou1107.github.io/ownmind/
 
-**現在のバージョン：v1.33.17** · 詳細は [CHANGELOG](../CHANGELOG.md) を参照
+**現在のバージョン：v1.33.18** · 詳細は [CHANGELOG](../CHANGELOG.md) を参照
 
 # OwnMind — クロスプラットフォーム AI メモリ＆鉄則執行システム
 

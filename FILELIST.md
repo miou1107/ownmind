@@ -8,6 +8,16 @@ client/package.json, client/package-lock.json            — react-router-dom ^7
 mcp/package-lock.json                                    — hono 4.13.23 (Dependabot #219)
 package.json, package-lock.json                         — version 1.33.17
 
+## v1.33.18 修改（2026-12-10，團隊規範的小提示可以限定專案）
+
+shared/invocable-standards.js                            — metadata.invocation_projects (non-empty list of project names, needs user_invocable: true) validated on write; buildInvocableStandards carries it as a normalised `projects` key only when present, drops a standard whose list is unusable, and de-duplicates on sentence plus scope; splitInvocableStandards / standardsFromPayload move scoped entries to their own init key; hintsFromStandards(standards, projectAliases) keeps a scoped sentence only when an alias matches, without case, and drops it when no project is known
+src/routes/memory.js                                     — init sends scoped standards as scoped_invocable_standards, so clients from before 1.33.18 (which cannot filter) never receive them
+hooks/lib/render-session-context.js                      — the SessionStart tip reads both keys and filters the account's sentences by this directory's aliases
+mcp/index.js                                             — TIP_PROJECT_ALIASES (folder name plus git remote repository name, from hooks/lib/project-aliases.js) filters the tip on every tool response; ownmind_update's metadata description names invocation_projects
+tests/invocable-standard-tips.test.js                    — validation of invocation_projects, payload shape with and without it, filtering inside, outside and with no project, the hook never showing a scoped sentence elsewhere, the MCP wiring
+package.json, package-lock.json                          — version 1.33.18
+README.md, docs/README.zh-TW.md, docs/README.ja.md      — current version v1.33.18
+
 ## v1.33.16 修改（2026-12-03，錯誤紀錄各提醒一次，不再當成電腦現在的狀態，issue #222）
 
 db/035_install_check_error_alerts.sql (new)              — install_check_logs.error_alerted_at; error rows already stored are marked handled so the deploy replays nothing; partial index on pending error rows
