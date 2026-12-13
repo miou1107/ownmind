@@ -1,7 +1,9 @@
 # OwnMind 檔案結構
 
-## 未發版修改（2026-12-13，說「開工」時列出這個專案的新進度）
+## v1.33.21 修改（2026-12-13，說「開工」時列出這個專案的新進度）
 
+package.json, package-lock.json                          — version 1.33.21
+README.md, docs/README.zh-TW.md, docs/README.ja.md      — current version v1.33.21
 hooks/lib/pending-items.js                               — start-work reminder: isStartWorkPrompt (the whole message is the word), projectFromRemote, startWorkDigest (items of every name the folder answers to, a GitLab item's repository included; the rest counted when someone has to act), renderStartWork (at most three named, then one line for other projects, then expired sign-ins), startWorkNote (the model reports the user's own start-work steps first; titles are data), startWorkReminder (checks again, remembers per project what it named, leaves what it only counted for the hourly reminder); decide() keeps the per-project baseline; GitLab items carry repo next to a label-given project
 hooks/ownmind-prompt-inject.js                           — a start-work prompt gets the start-work reminder, with the folder's name, its origin's repository name and the remote's name as the project, instead of the hourly recheck
 hooks/locales/zh.json, en.json, en.override.json, ja.json, ja.override.json — startWork.project / mine / rest / three / others / othersOnly, pendingItems.name.reported / resolved

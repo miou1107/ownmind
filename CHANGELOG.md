@@ -2,7 +2,7 @@
 
 v1.30 以前的版本收在 docs/changelog 資料夾：[v1.26](docs/changelog/v1.26.md)、[v1.20～v1.25](docs/changelog/v1.20-v1.25.md)、[v1.0～v1.19](docs/changelog/v1.0-v1.19.md)。
 
-## 未發版 — 說「開工」時，OwnMind 告訴你這個專案有哪些新進度
+## v1.33.21 — 說「開工」時，OwnMind 告訴你這個專案有哪些新進度
 
 電腦端更新到下一版之後才會生效，伺服器不用部署。
 
