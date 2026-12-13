@@ -414,6 +414,34 @@ export function triggerTagSet(trigger) {
     .map((w) => `trigger:${w.toLowerCase()}`));
 }
 
+/**
+ * The actions a reply says it is about to take, as trigger names (#237).
+ *
+ * The reply check is sent ['respond', 'report'], so a rule tagged only `trigger:commit` was
+ * reached only if its text happened to share a keyword with the reply. "I'll commit this now"
+ * reached none of the commit rules whose text said "CHANGELOG" instead. These are the actions
+ * the rules are tagged by; the patterns err towards matching, as the selector does, because a
+ * rule that is not selected is a rule that is not enforced.
+ */
+const ACTION_PATTERNS = {
+  // Not a commit hash ("commit a7c45a17"), "pre-commit" or "commitment": a reply that quotes
+  // git log or a hook name is not committing anything.
+  commit: /(?<![-\w])commit(?:s|ted|ting)?\b(?!\s+[0-9a-f]{7,40}\b)|\bgit\s+(?:commit|push)\b|提交/i,
+  // Not a bare `release`: a reply that names a branch like release/v1.33.19 or mentions
+  // release notes is not deploying anything. Not a bare 上線 either, which also means "comes
+  // online". Each false match costs the user's own quota for up to six more rules.
+  deploy: /\bdeploy(?:s|ed|ing)?\b|\breleas(?:e|ing)\s+v?\d|部署|發版|[推上]到?(?:正式機|測試機)|上線到|[打推]\s*tag|\bgit\s+tag\b/i,
+};
+
+/**
+ * @param {string} text the assistant's reply
+ * @returns {string[]} trigger names from TRIGGER_TAG_ALIASES, e.g. ['commit']
+ */
+export function inferActionTriggers(text) {
+  if (typeof text !== 'string' || !text) return [];
+  return Object.keys(ACTION_PATTERNS).filter((name) => ACTION_PATTERNS[name].test(text));
+}
+
 /** Does any of this rule's tags answer to these triggers? */
 export function tagsMatchTrigger(tags, trigger) {
   if (!Array.isArray(tags) || tags.length === 0) return false;

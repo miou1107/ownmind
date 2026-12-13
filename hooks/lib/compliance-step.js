@@ -1,5 +1,5 @@
 import { readJudgeConfig } from './judge-config.js';
-import { tagsMatchTrigger } from '../../shared/helpers.js';
+import { inferActionTriggers, tagsMatchTrigger } from '../../shared/helpers.js';
 
 /**
  * Looks up a compliance notice through t(), but this module's own notices are what tell the
@@ -42,6 +42,14 @@ async function complianceNotice(key, fallback, params = {}) {
  */
 export function anySelectorMatches(selectors, { assistantText, userPrompts, repoRemote, trigger }) {
   const hay = [assistantText || '', ...(userPrompts || [])].join('\n').toLowerCase();
+  // #237 — the actions the reply itself says it is about to take ("I'll commit this now").
+  // The caller labels a reply only as respond/report, so without this a rule tagged just
+  // `trigger:commit` was reached only by a keyword coincidence, and a user whose relevant
+  // rules were all commit rules got no check on the very turn that announced a commit. The
+  // server selects these rules as well; this filter only ever declines to ask, so it must
+  // agree. Read from the assistant's text only: a user prompt mentioning an action is not
+  // the reply taking it.
+  const actions = inferActionTriggers(assistantText);
   return (selectors || []).some((rule) => {
     if (!rule) return false;
     if (rule.always_check === true) return true;
@@ -58,7 +66,9 @@ export function anySelectorMatches(selectors, { assistantText, userPrompts, repo
       // on work as well - so the caller passes every label that fits and any of them counts.
       // Through the alias table, as the server's selection does: a rule about replies is
       // tagged `trigger:reply` or `trigger:language` far more often than `trigger:respond`.
-      return tagsMatchTrigger(rule.tags, trigger);
+      if (tagsMatchTrigger(rule.tags, trigger)) return true;
+      // Also through the alias table, so `trigger:git` or `trigger:release` count as well.
+      if (actions.length > 0 && tagsMatchTrigger(rule.tags, actions)) return true;
     }
     return false;
   });
