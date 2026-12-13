@@ -23,7 +23,10 @@ const OUTPUT_SCRIPT = path.join(repoRoot, 'hooks', 'lib', 'session-start-output.
 const NODE_HOOK = path.join(repoRoot, 'hooks', 'ownmind-session-start.js');
 
 const CONSOLIDATION = { card: null, report: { task_id: 40, month: '2026-10' }, questions: [{ id: 5 }] };
-const MARK_URLS = ['/api/memory/consolidation/report-shown', '/api/memory/consolidation/questions/asked'];
+// Issue #230: the hook marks only the report. A question in the context is not a question
+// asked; the AI reports that itself with ownmind_question_asked.
+const MARK_URLS = ['/api/memory/consolidation/report-shown'];
+const QUESTIONS_ASKED_URL = '/api/memory/consolidation/questions/asked';
 
 describe('consolidationMarksOn — which SessionStart sources count as "shown"', () => {
   it('a fresh start and /clear do; a resume and a compact do not', () => {
@@ -43,7 +46,7 @@ describe('consolidationMarksOn — which SessionStart sources count as "shown"',
 });
 
 describe('markConsolidationShown — parallel, capped, never throwing', () => {
-  it('a fetch that never resolves is given up on at the cap, and both marks were in flight together', async () => {
+  it('a fetch that never resolves is given up on at the cap', async () => {
     const started = [];
     const fetchFn = (url) => { started.push(url); return new Promise(() => {}); };
     const t0 = Date.now();
@@ -51,9 +54,9 @@ describe('markConsolidationShown — parallel, capped, never throwing', () => {
       apiUrl: 'http://api', apiKey: 'k', fetchFn, consolidation: CONSOLIDATION, timeoutMs: 80,
     });
     const elapsed = Date.now() - t0;
-    assert.deepEqual(outcome, { reportShown: false, questionsAsked: 0 });
-    assert.ok(elapsed < 1000, `took ${elapsed}ms: the two caps added up instead of overlapping`);
-    assert.deepEqual(started.map((u) => u.replace('http://api', '')), MARK_URLS, 'both requests started before either timed out');
+    assert.deepEqual(outcome, { reportShown: false });
+    assert.ok(elapsed < 1000, `took ${elapsed}ms: the cap was not applied`);
+    assert.deepEqual(started.map((u) => u.replace('http://api', '')), MARK_URLS, 'the report mark started before it timed out');
   });
 
   it('the cap defaults to 1.5s, under the shell hook\'s 5s budget even with the pre-fetches', () => {
@@ -147,7 +150,8 @@ for (const entry of [
       assert.equal(parsed.hookSpecificOutput.hookEventName, 'SessionStart');
       assert.match(parsed.hookSpecificOutput.additionalContext, /2026-10/);
       const marks = hits.filter((h) => MARK_URLS.includes(h.url));
-      assert.deepEqual(marks.map((h) => h.url).sort(), [...MARK_URLS].sort(), 'both marks were sent');
+      assert.deepEqual(marks.map((h) => h.url).sort(), [...MARK_URLS].sort(), 'the report mark was sent');
+      assert.equal(hits.filter((h) => h.url === QUESTIONS_ASKED_URL).length, 0, 'the questions are not marked asked from the hook');
       // The parent sees the child's stdout and the server's request on two pipes, so their
       // order within a few ms is not reliable. What is: a mark sent *before* the write never
       // resolves here, so stdout would arrive a full cap (1.5s) after it. A write that

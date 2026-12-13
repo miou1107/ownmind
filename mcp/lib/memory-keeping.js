@@ -63,6 +63,13 @@ export const KEEPING_ACTIONS = {
     body: (a) => ({ memory_id: a.memory_id, question: a.question }),
     notice: (a) => `已記下要問你的問題（記憶 #${a.memory_id}），${UNDO}`,
   },
+  // Issue #230: the only way a parked question counts as asked. No notice: the person was
+  // just asked the question; there is nothing to undo.
+  ownmind_question_asked: {
+    method: 'POST',
+    path: (a) => `/api/memory/consolidation/questions/${enc(a.question_id)}/asked`,
+    body: () => ({}),
+  },
   ownmind_lesson_set: {
     method: 'PUT',
     path: (a) => `/api/session/lessons/${enc(a.id)}/set`,

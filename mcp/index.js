@@ -276,6 +276,7 @@ const TYPE_MAP = {
   ownmind_decide: 'Decision recorded',
   ownmind_restore: 'Memory restored',
   ownmind_ask_later: 'Question parked',
+  ownmind_question_asked: 'Question asked',
   ownmind_lesson_set: 'Lesson decided',
   ownmind_handoff_create: 'Handoff created',
   ownmind_handoff_accept: 'Handoff accepted',
@@ -744,7 +745,7 @@ const TOOLS = [
   },
   {
     name: "ownmind_ask_later",
-    description: "Park a question for the person about one memory, to be asked at a natural moment in a session whose project matches the memory's (at most three per session start). Use it only for what the machine cannot answer — did Adam open the API, was the form resent; git log, the file system and the server answer the rest, so check those first. One open question per memory; a second call replaces the text. A question shown twice without an answer archives its project memory automatically (兩次未確認，自動歸檔), so ask only what is worth that. Relay the returned notice.",
+    description: "Park a question for the person about one memory, to be asked at a natural moment in a session whose project matches the memory's (at most three per session start). Use it only for what the machine cannot answer — did Adam open the API, was the form resent; git log, the file system and the server answer the rest, so check those first. One open question per memory; a second call replaces the text. Being listed in a session's context is not being asked: right after you put the question to the person, call ownmind_question_asked with its Q# number as question_id. A question asked on two different days and still unanswered 14 days later archives its project memory automatically (兩次未確認，自動歸檔), so park only what is worth that. Relay the returned notice.",
     inputSchema: {
       type: "object",
       properties: {
@@ -752,6 +753,17 @@ const TOOLS = [
         question: { type: "string", description: "The question, in the person's words, one line" },
       },
       required: ["memory_id", "question"],
+    },
+  },
+  {
+    name: "ownmind_question_asked",
+    description: "Record that you have just asked the person one of the questions listed under 'Questions for the person' at session start (the Q# number). Call it right after you asked, in the conversation, whether or not they answered — not when a question was only read at session start or still waits for a natural moment. Only these calls count as asking: a question asked on two different days and unanswered 14 days after the latest ask archives its project memory, so never call it for a question you did not put to the person. When they answer, settle the memory with ownmind_decide or ownmind_archive as the session context says; that closes the question.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        question_id: { type: "number", description: "The question id: the number after Q# in the session context, not the memory id" },
+      },
+      required: ["question_id"],
     },
   },
   {
@@ -1536,12 +1548,13 @@ async function handleTool(name, args) {
     case "ownmind_decide":
     case "ownmind_restore":
     case "ownmind_ask_later":
+    case "ownmind_question_asked":
     case "ownmind_lesson_set":
     case "ownmind_task_reopen":
     case "ownmind_handoff_reopen": {
       const data = await runKeepingAction({ callApi, syncToken: currentSyncToken }, name, args);
       if (data.sync_token) currentSyncToken = data.sync_token;
-      logEvent(name.replace(/^ownmind_/, ''), { id: args.id ?? args.keep ?? args.memory_id ?? null });
+      logEvent(name.replace(/^ownmind_/, ''), { id: args.id ?? args.keep ?? args.memory_id ?? args.question_id ?? null });
       return data;
     }
 

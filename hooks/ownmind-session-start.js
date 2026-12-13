@@ -504,10 +504,10 @@ async function main() {
     }
   }));
 
-  // v1.33.0 — the consolidation report is relayed once and the questions count as asked once
-  // they are in the context above. After the write, never before it, and only on a fresh start
-  // (startup, clear): a resume or a compact re-renders what the person already saw. Both marks
-  // go out together, each capped at 1.5s, and neither can throw. session-start-output.js does
+  // v1.33.0 — the consolidation report is relayed once. Its mark goes out after the write,
+  // never before it, and only on a fresh start (startup, clear): a resume or a compact
+  // re-renders what the person already saw. Capped at 1.5s; cannot throw. Questions are not
+  // marked here: the AI reports the ones it asked (issue #230). session-start-output.js does
   // the same on macOS and Linux, reading the source from the shell hook's environment variable.
   try {
     if (consolidationMarksOn(readHookPayload()?.source)) {

@@ -8,14 +8,18 @@
  *   - pending handoffs are asked for on every start, from `/api/handoff/pending`, which every
  *     server version answers. The cache never holds `handoffs` or `consolidation` at all
  *     (conditional-sync strips them), so a stale copy cannot be rendered; the live list wins.
- *   - the two "I showed this" marks the renderer's consolidation section implies —
- *     `report-shown` for the one-line report, `questions/asked` for the questions — are sent
- *     here, after the context has been written to stdout, in parallel, each capped at
- *     MARK_TIMEOUT_MS, and only when the hook fired for a fresh start (see
- *     consolidationMarksOn). Fire-and-forget: a failed mark means the line is shown again next
- *     time, which is the cheap mistake. Failing the hook would be the expensive one — and
- *     until the v1.33.0 review the marks ran *before* the write, two 3s requests in a row,
- *     under the shell hook's `timeout 5`: a slow server cost the session its whole context.
+ *   - the "I showed this" mark for the consolidation report (`report-shown`) is sent here,
+ *     after the context has been written to stdout, capped at MARK_TIMEOUT_MS, and only when
+ *     the hook fired for a fresh start (see consolidationMarksOn). Fire-and-forget: a failed
+ *     mark means the line is shown again next time, which is the cheap mistake. Failing the
+ *     hook would be the expensive one — and until the v1.33.0 review the marks ran *before*
+ *     the write, two 3s requests in a row, under the shell hook's `timeout 5`: a slow server
+ *     cost the session its whole context.
+ *
+ *     Until issue #230 a second mark, `questions/asked`, counted every question rendered here
+ *     as asked. Rendering is not asking: the AI waits for a natural moment that may never
+ *     come, and two such starts plus 14 days archived a memory the person never heard about.
+ *     The AI now reports an ask itself (ownmind_question_asked); the hook sends nothing.
  *
  * Both entry points (hooks/ownmind-session-start.js on Windows, hooks/lib/session-start-output.js
  * on macOS and Linux) call the same functions, so the platforms cannot drift.
@@ -84,42 +88,28 @@ export function mergeHandoffs(initData, pending) {
 }
 
 /**
- * Tell the server which consolidation lines this start rendered, so neither is shown twice.
- * The two requests go out together and each is capped at `timeoutMs`; neither can throw.
+ * Tell the server this start rendered the consolidation report, so it is not shown twice.
+ * Capped at `timeoutMs`; cannot throw. Questions are deliberately not marked (issue #230).
  *
- * @returns {Promise<{ reportShown: boolean, questionsAsked: number }>} what was acknowledged
+ * @returns {Promise<{ reportShown: boolean }>} what was acknowledged
  */
 export async function markConsolidationShown({
   apiUrl, apiKey, consolidation, fetchFn = globalThis.fetch, timeoutMs = MARK_TIMEOUT_MS,
 } = {}) {
-  const outcome = { reportShown: false, questionsAsked: 0 };
+  const outcome = { reportShown: false };
   if (!apiUrl || !apiKey || !consolidation || typeof consolidation !== 'object' || typeof fetchFn !== 'function') {
     return outcome;
   }
+  const taskId = consolidation.report && consolidation.report.task_id;
+  if (taskId == null) return outcome;
   const base = apiUrl.replace(/\/$/, '');
   const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
-  const marks = [];
-
-  const taskId = consolidation.report && consolidation.report.task_id;
-  if (taskId != null) {
-    marks.push(withTimeout(fetchFn, `${base}/api/memory/consolidation/report-shown`, {
+  try {
+    const res = await withTimeout(fetchFn, `${base}/api/memory/consolidation/report-shown`, {
       method: 'PUT', headers, body: JSON.stringify({ task_id: taskId }),
-    }, timeoutMs)
-      .then((res) => { outcome.reportShown = Boolean(res && res.ok); })
-      .catch(() => { /* shown again next time */ }));
-  }
-
-  const ids = (Array.isArray(consolidation.questions) ? consolidation.questions : [])
-    .map((q) => q && q.id).filter((id) => id != null);
-  if (ids.length > 0) {
-    marks.push(withTimeout(fetchFn, `${base}/api/memory/consolidation/questions/asked`, {
-      method: 'POST', headers, body: JSON.stringify({ ids }),
-    }, timeoutMs)
-      .then((res) => { if (res && res.ok) outcome.questionsAsked = ids.length; })
-      .catch(() => { /* asked again next time */ }));
-  }
-
-  await Promise.all(marks);
+    }, timeoutMs);
+    outcome.reportShown = Boolean(res && res.ok);
+  } catch { /* shown again next time */ }
   return outcome;
 }
 markConsolidationShown.DEFAULT_TIMEOUT_MS = MARK_TIMEOUT_MS;

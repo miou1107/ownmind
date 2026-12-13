@@ -95,29 +95,29 @@ describe('session-live-state — pending handoffs on every start', () => {
 });
 
 describe('session-live-state — the two "shown" marks', () => {
-  it('PUTs report-shown with the task id and POSTs questions/asked with the ids', async () => {
+  it('PUTs report-shown with the task id, and never reports the questions as asked', async () => {
+    // Issue #230: a question put into the context is not a question asked. Only the AI, once
+    // it has asked the person, reports it (ownmind_question_asked).
     const calls = [];
     const fetchFn = async (url, init) => { calls.push({ url, init }); return { ok: true }; };
     const outcome = await markConsolidationShown({
       apiUrl: 'http://api', apiKey: 'k', fetchFn,
       consolidation: { card: null, report: { task_id: 40, month: '2026-10' }, questions: [{ id: 5 }, { id: 6 }, { id: null }] },
     });
-    assert.deepEqual(outcome, { reportShown: true, questionsAsked: 2 });
-    assert.equal(calls.length, 2);
+    assert.deepEqual(outcome, { reportShown: true });
+    assert.equal(calls.length, 1);
     assert.equal(calls[0].url, 'http://api/api/memory/consolidation/report-shown');
     assert.equal(calls[0].init.method, 'PUT');
     assert.deepEqual(JSON.parse(calls[0].init.body), { task_id: 40 });
     assert.equal(calls[0].init.headers.Authorization, 'Bearer k');
-    assert.equal(calls[1].url, 'http://api/api/memory/consolidation/questions/asked');
-    assert.equal(calls[1].init.method, 'POST');
-    assert.deepEqual(JSON.parse(calls[1].init.body), { ids: [5, 6] });
+    assert.ok(!calls.some((c) => c.url.includes('/questions')), 'no question is marked from the hook');
   });
 
   it('sends nothing when there is nothing shown', async () => {
     const calls = [];
     const fetchFn = async (url) => { calls.push(url); return { ok: true }; };
     for (const c of [undefined, null, {}, { card: { id: 1 }, report: null, questions: [] }]) {
-      assert.deepEqual(await markConsolidationShown({ apiUrl: 'http://api', apiKey: 'k', fetchFn, consolidation: c }), { reportShown: false, questionsAsked: 0 });
+      assert.deepEqual(await markConsolidationShown({ apiUrl: 'http://api', apiKey: 'k', fetchFn, consolidation: c }), { reportShown: false });
     }
     assert.deepEqual(calls, []);
   });
@@ -127,7 +127,7 @@ describe('session-live-state — the two "shown" marks', () => {
       apiUrl: 'http://api', apiKey: 'k', fetchFn: async () => { throw new Error('down'); },
       consolidation: { report: { task_id: 1 }, questions: [{ id: 2 }] },
     });
-    assert.deepEqual(outcome, { reportShown: false, questionsAsked: 0 });
+    assert.deepEqual(outcome, { reportShown: false });
   });
 });
 
