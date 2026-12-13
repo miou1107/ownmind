@@ -66,5 +66,13 @@
   "pendingItems.name.reply": "{person}’s reply on “{title}”",
   "pendingItems.name.replied": "a new reply on “{title}”",
   "pendingItems.expired.github": "Your GitHub sign-in has expired; sign in again to list the items waiting on you",
-  "pendingItems.expired.gitlab": "Your GitLab ({host}) sign-in has expired; sign in again to list the items waiting on you"
+  "pendingItems.expired.gitlab": "Your GitLab ({host}) sign-in has expired; sign in again to list the items waiting on you",
+  "pendingItems.name.reported": "“{title}” reported by {person}",
+  "pendingItems.name.resolved": "your report “{title}”, now handled",
+  "startWork.project": "OwnMind: new activity in {project} ({count}): {names}",
+  "startWork.mine": "OwnMind: new activity on your task cards and reports ({count}): {names}",
+  "startWork.rest": ", and {count} more",
+  "startWork.three": "{first}, {second} and {third}",
+  "startWork.others": "{count} more items in other projects are waiting on you; the full list is in the OwnMind pending items side pane",
+  "startWork.othersOnly": "OwnMind: {count} items in other projects are waiting on you; the full list is in the OwnMind pending items side pane"
 }

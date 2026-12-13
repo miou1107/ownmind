@@ -67,5 +67,13 @@
   "pendingItems.name.reply": "{person} 回覆的「{title}」",
   "pendingItems.name.replied": "有新回覆的「{title}」",
   "pendingItems.expired.github": "GitHub 登入已過期，需重新登入才能列出等你處理的單",
-  "pendingItems.expired.gitlab": "GitLab（{host}）登入已過期，需重新登入才能列出等你處理的單"
+  "pendingItems.expired.gitlab": "GitLab（{host}）登入已過期，需重新登入才能列出等你處理的單",
+  "pendingItems.name.reported": "{person} 回報的「{title}」",
+  "pendingItems.name.resolved": "你回報的「{title}」已處理",
+  "startWork.project": "OwnMind：{project} 有 {count} 件新進度：{names}",
+  "startWork.mine": "OwnMind：你的任務卡和問題回報有 {count} 件新進度：{names}",
+  "startWork.rest": "，還有 {count} 件",
+  "startWork.three": "{first}、{second}、{third}",
+  "startWork.others": "其他專案還有 {count} 件在等你，完整清單在側邊欄的 OwnMind 待辦事項",
+  "startWork.othersOnly": "OwnMind：其他專案有 {count} 件在等你，完整清單在側邊欄的 OwnMind 待辦事項"
 }

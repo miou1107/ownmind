@@ -255,12 +255,26 @@ async function main() {
   } catch { /* a verdict that cannot be collected must not cost this prompt its standards */ }
   // v1.33.4 — an hour after the last look, check again for issues, PRs and MRs waiting on the
   // user (issue #203). Only what is new since the last list is shown.
+  // When the user says they are starting work ("開工"), check again at once and say what changed in
+  // the project they are in, then how many items wait elsewhere, instead of the hourly reminder.
   let pendingText = null;
   try {
-    const [{ recheckPendingItemsIfDue, contextNote }, { t }] = await Promise.all([
+    const [{ recheckPendingItemsIfDue, contextNote, isStartWorkPrompt, startWorkReminder, projectFromRemote }, { t }] = await Promise.all([
       import('./lib/pending-items.js'), import('./lib/i18n.js'),
     ]);
-    const pending = await recheckPendingItemsIfDue({ t });
+    let pending;
+    if (isStartWorkPrompt(prompt)) {
+      // Every name this folder answers to: task cards carry the folder's name, GitHub and GitLab
+      // items the repository's, and a checkout or worktree is often named differently from it.
+      const [{ resolveProjectName }, { projectAliases }] = await Promise.all([
+        import('../shared/helpers.js'), import('./lib/project-aliases.js'),
+      ]);
+      const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+      const names = [...projectAliases({ project: resolveProjectName(), projectDir }), projectFromRemote(readRepoRemote())];
+      pending = await startWorkReminder({ project: names.filter(Boolean), t });
+    } else {
+      pending = await recheckPendingItemsIfDue({ t });
+    }
     pendingText = pending.text ? { user: pending.text, assistant: pending.context || contextNote(pending.text) } : null;
   } catch { pendingText = null; }
 
