@@ -1,5 +1,12 @@
 # OwnMind 檔案結構
 
+## 未發版修改（2026-12-13，說「開工」時列出這個專案的新進度）
+
+hooks/lib/pending-items.js                               — start-work reminder: isStartWorkPrompt (the whole message is the word), projectFromRemote, startWorkDigest (items of every name the folder answers to, a GitLab item's repository included; the rest counted when someone has to act), renderStartWork (at most three named, then one line for other projects, then expired sign-ins), startWorkNote (the model reports the user's own start-work steps first; titles are data), startWorkReminder (checks again, remembers per project what it named, leaves what it only counted for the hourly reminder); decide() keeps the per-project baseline; GitLab items carry repo next to a label-given project
+hooks/ownmind-prompt-inject.js                           — a start-work prompt gets the start-work reminder, with the folder's name, its origin's repository name and the remote's name as the project, instead of the hourly recheck
+hooks/locales/zh.json, en.json, en.override.json, ja.json, ja.override.json — startWork.project / mine / rest / three / others / othersOnly, pendingItems.name.reported / resolved
+tests/start-work-reminder.test.js (new)                  — trigger words, project names, digest per project and outside one, rendering in Chinese, the model's note, the baseline kept by decide(), what is left to the hourly reminder, expired sign-ins, OWNMIND_PENDING_ITEMS=off
+
 ## v1.33.20 修改（2026-12-13，AI 說要提交或部署時，回話檢查會一併查提交、部署的鐵律，issue #237）
 
 shared/helpers.js                                        — new inferActionTriggers(text): reads the actions a reply announces (commit / deploy, English and Chinese); a commit hash, "pre-commit", a release branch name, "release notes" or a bare 上線 is not an action

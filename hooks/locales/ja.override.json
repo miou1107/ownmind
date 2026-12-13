@@ -69,5 +69,13 @@
   "pendingItems.name.reply": "{person} さんが返信した「{title}」",
   "pendingItems.name.replied": "新しい返信がある「{title}」",
   "pendingItems.expired.github": "GitHub のログインが期限切れです。再ログインすると対応待ちの項目を表示できます",
-  "pendingItems.expired.gitlab": "GitLab（{host}）のログインが期限切れです。再ログインすると対応待ちの項目を表示できます"
+  "pendingItems.expired.gitlab": "GitLab（{host}）のログインが期限切れです。再ログインすると対応待ちの項目を表示できます",
+  "pendingItems.name.reported": "{person} さんが報告した「{title}」",
+  "pendingItems.name.resolved": "報告した「{title}」は対応済み",
+  "startWork.project": "OwnMind：{project} に新しい動きが {count} 件あります。{names}",
+  "startWork.mine": "OwnMind：タスクカードと問題報告に新しい動きが {count} 件あります。{names}",
+  "startWork.rest": "、ほか {count} 件",
+  "startWork.three": "{first}、{second}、{third}",
+  "startWork.others": "ほかのプロジェクトでも {count} 件が対応待ちです。一覧はサイドパネルの OwnMind 待ち項目にあります",
+  "startWork.othersOnly": "OwnMind：ほかのプロジェクトで {count} 件が対応待ちです。一覧はサイドパネルの OwnMind 待ち項目にあります"
 }
