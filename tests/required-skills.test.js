@@ -148,9 +148,9 @@ describe('what a write stores', () => {
     assert.deepEqual(r.fields, mine);
   });
 
-  it('and survives metadata sent without it — metadata replaces the stored object', () => {
-    // The update tool REPLACES metadata. An AI changing some other key would otherwise erase
-    // a list the person set.
+  it('and survives metadata sent without it', () => {
+    // An AI changing some other key must not erase a list the person set. (Before #229 the
+    // update replaced the stored object, so this resolver was the only thing carrying it over.)
     const mine = { required_skills: ['keep-me'], required_skills_source: 'manual' };
     const r = resolveRequiredSkills({ incoming: { tool: 'claude-code' }, previous: mine, content: 'x', contentChanged: false });
     assert.deepEqual(r.fields, mine);

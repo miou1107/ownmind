@@ -1,12 +1,37 @@
 # OwnMind 檔案結構
 
-## 未發版 修改（2026-12-13，回話檢查挑鐵律的名額與順序，issue #231）
+## v1.33.19 修改（2026-12-13，鐵律與整理記憶的四項修正，issue #228～#231，併入相依套件更新 #227）
+
+### 「我的對話」頁只列出自己的鐵律（issue #228）
+
+src/routes/me.js                                         — the compliance table SQL moved into the exported myComplianceSql(timeFilter) and limited to the caller's own rules (m.user_id = $1); before, every user's active iron rules were listed and the caller's counts repeated on rules sharing a code
+src/routes/me-overview.js                                — the title lookup prefers a rule the caller may read (own or team standard) and marks readable_by_caller; the personal card leaves a colleague's private rule untitled, the admin team card is unchanged
+tests/me-overview.test.js, tests/overview-numbers.test.js — fixtures carry readable_by_caller; a code only a colleague owns stays untitled on the personal card
+tests/me-compliance-own-rules-real-db.test.js (new)      — against a real Postgres: two users who both have a rule with the same code each see only their own active rules and only their own counts
+
+### AI 修改記憶時附加資料改成逐欄位合併（issue #229）
+
+src/utils/metadata-patch.js                              — new: splitMetadataPatch (sent keys to set, keys sent as null to remove), previewMetadataPatch (the merged result the pre-write checks read), inheritableMetadata (what POST /merge carries from the dropped memory: keys the kept one lacks, never counters or provenance; the daily-tip keys and required_skills with its source move only as a group)
+src/routes/memory.js                                     — PUT /:id applies metadata as a patch in SQL (`metadata || set - remove`) instead of replacing the column; refuses metadata that is not an object; the secret guard and iron-rule lint read the merged result, and the invocable-standard check runs on it only when the patch touches a daily-tip key; required_skills: null drops the stored list so the rule is read again; POST /merge carries the dropped memory's settings into the kept one and names them under `inherited` in the merge history
+mcp/index.js                                             — ownmind_update's metadata description: merged, a key sent as null is removed, a sent nested object replaces that key whole
+shared/required-skills.js                                — comment updated for merged updates
+tests/memory-update-metadata-merge.test.js               — new, real database: provenance-only and skills-only updates keep origin_context, verification, enforcement and stats; a sent verification replaces the old one whole; null removes a key; required_skills: null re-reads the rule; project memories merge too; adding invocation_projects to an askable standard passes, removing its hint is refused, and a provenance-only update to a standard with older tip fields passes; non-object metadata is refused; merge carries verification and enforcement but not stats, merge history or a skills source without its list, and records what it carried
+tests/metadata-patch.test.js                             — new: unit tests for the three helpers, including grouped keys moving whole or not at all
+tests/invocable-standard-tips.test.js, tests/required-skills.test.js, tests/required-skills-route.test.js — follow the merged update
+
+### 回話檢查挑鐵律的名額與順序（issue #231）
 
 src/lib/enforcement/select-rules.js                      — the count cap (6) counts contextual matches only (repo, keyword, trigger tag), so standing rules (always_check / trigger:always) no longer use up its slots; contextual matches are ranked by kind, then tier, then id; the 20,000-character budget is spent tier first (critical, default, advisory), then repo match, keyword match, standing rule, trigger-tag match, then id; a slot the budget frees goes to the next contextual match that fits; budget unchanged
 src/routes/compliance.js                                 — the rule query selects m.tier, so the budget order sees each rule's real tier
 tests/select-rules-contextual-quota.test.js (new)        — 17 standing rules plus two commit rules: both commit rules judged; cap counts contextual only; on a reply turn a keyword match survives a saturated character budget while a reply-tag match waits behind standing rules; a freed slot is refilled; critical kept ahead of an older default rule; an unknown tier counts as default
 tests/compliance-select-only.test.js                     — the rule query must select m.tier, and the critical rule wins the budget through the route
 tests/enforcement-judge.test.js                          — the always-rules-first test now expects the tag matches to keep all four slots
+
+### 版本與套件
+
+mcp/package-lock.json                                    — cross-spawn 7.1.2 (Dependabot #227)
+package.json, package-lock.json                          — version 1.33.19
+README.md, docs/README.zh-TW.md, docs/README.ja.md      — current version v1.33.19
 
 ## v1.33.17 修改（2026-12-03，README 移除誤植的版本說明，併入相依套件更新 #219）
 
@@ -15,15 +40,6 @@ tests/readme-version-sync.test.js                        — each pain point sec
 client/package.json, client/package-lock.json            — react-router-dom ^7.18.7 (Dependabot #219)
 mcp/package-lock.json                                    — hono 4.13.23 (Dependabot #219)
 package.json, package-lock.json                         — version 1.33.17
-
-## v1.33.19 修改（2026-12-13，「我的對話」頁只列出自己的鐵律，issue #228）
-
-src/routes/me.js                                         — the compliance table SQL moved into the exported myComplianceSql(timeFilter) and limited to the caller's own rules (m.user_id = $1); before, every user's active iron rules were listed and the caller's counts repeated on rules sharing a code
-src/routes/me-overview.js                                — the title lookup prefers a rule the caller may read (own or team standard) and marks readable_by_caller; the personal card leaves a colleague's private rule untitled, the admin team card is unchanged
-tests/me-overview.test.js, tests/overview-numbers.test.js — fixtures carry readable_by_caller; a code only a colleague owns stays untitled on the personal card
-tests/me-compliance-own-rules-real-db.test.js (new)      — against a real Postgres: two users who both have a rule with the same code each see only their own active rules and only their own counts
-package.json, package-lock.json                          — version 1.33.19
-README.md, docs/README.zh-TW.md, docs/README.ja.md      — current version v1.33.19
 
 ## v1.33.18 修改（2026-12-10，團隊規範的小提示可以限定專案）
 
