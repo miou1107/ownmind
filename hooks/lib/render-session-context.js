@@ -192,9 +192,13 @@ export function handoffContextLines(rows, { aliases, machine, now, t }) {
  * @param {object|null|undefined} consolidation  `{card, report, questions}` from init
  * @param {object} opts
  * @param {Function} opts.t
+ * @param {string[]|null} [opts.aliases] the names this directory answers to. A question tied
+ *   to a project is rendered only when one of them matches it (issue #230): the AI is told to
+ *   ask when the conversation touches that project, which a session elsewhere never does.
+ *   Null (no project known) renders them all, as before.
  * @returns {string[]}
  */
-export function consolidationContextLines(consolidation, { t }) {
+export function consolidationContextLines(consolidation, { t, aliases = null }) {
   const lines = [];
   const c = consolidation && typeof consolidation === 'object' ? consolidation : null;
   if (!c) return lines;
@@ -223,8 +227,11 @@ export function consolidationContextLines(consolidation, { t }) {
     lines.push('');
   }
 
+  const knowsProject = Array.isArray(aliases) && aliases.length > 0;
   const questions = (Array.isArray(c.questions) ? c.questions : [])
-    .filter((q) => q && typeof q === 'object' && q.question).slice(0, 3);
+    .filter((q) => q && typeof q === 'object' && q.question)
+    .filter((q) => !knowsProject || !q.project || handoffMatchesProject(q.project, aliases))
+    .slice(0, 3);
   if (questions.length > 0) {
     lines.push('## Questions for the person (ask at a natural moment, at most 3)');
     for (const q of questions) {
@@ -235,7 +242,9 @@ export function consolidationContextLines(consolidation, { t }) {
       + 'When they answer: ownmind_decide({ id: <memory_id>, decision, source_id }) records a decision '
       + '(source_id is a newer memory holding the answer; save one with ownmind_save first if none exists); '
       + 'ownmind_archive({ id: <memory_id>, reason }) closes a project memory whose subject is over. '
-      + 'A question asked twice with no answer archives its memory on its own.');
+      + 'Right after you put a question to the person, call ownmind_question_asked({ question_id: <Q#> }) — '
+      + 'only then does it count as asked, not when you only read it here. '
+      + 'A question asked on two different days and unanswered 14 days later archives its project memory.');
     lines.push('');
   }
   return lines;
@@ -395,7 +404,7 @@ export function renderSessionContext(data, broadcasts, {
   // v1.33.0: the monthly consolidation card, its one-line report, and the questions only a
   // person can answer. The marks that say "shown" are sent by the entry points
   // (hooks/lib/session-live-state.js), not here — this function stays pure.
-  for (const line of consolidationContextLines(d.consolidation, { t })) lines.push(line);
+  for (const line of consolidationContextLines(d.consolidation, { t, aliases })) lines.push(line);
 
   lines.push('The ownmind_* MCP tools manage memory. For full iron rule content: ownmind_get("iron_rule").');
 

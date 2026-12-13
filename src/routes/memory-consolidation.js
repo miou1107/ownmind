@@ -16,7 +16,10 @@ import {
  *
  *   GET  /candidates          the six groups, for the caller only
  *   POST /questions           park a question the AI cannot answer from the machine
- *   POST /questions/asked     a session showed these; at two showings the job archives
+ *   POST /questions/:id/asked the AI asked the person this in the conversation; at two
+ *                             asks on different days the job may archive, 14 days later
+ *   POST /questions/asked     what hooks before issue #230 send when a question is merely
+ *                             put into a session's context; answered, counts nothing
  *   PUT  /report-shown        the one-line report was rendered once
  *
  * Mounted at /api/memory/consolidation BEFORE /api/memory, so `/:id` never eats it. A
@@ -30,8 +33,19 @@ export const STALE_DAYS = 90;
 export const LESSON_WAIT_DAYS = 7;
 /** How many duplicate pairs a card lists at most. */
 export const MAX_DUPLICATE_PAIRS = 50;
-/** At most this many open questions reach a session at once. */
+/**
+ * At most this many open questions are rendered into one session's context. The hook holds
+ * its own copy (hooks/lib/render-session-context.js); this one documents the contract.
+ */
 export const MAX_QUESTIONS = 3;
+/**
+ * How many open questions /init and /sync-token hand over. More than MAX_QUESTIONS because
+ * the hook keeps only the ones whose project matches the session's (issue #230): three
+ * questions about other projects must not hide the one about this project.
+ */
+export const QUESTIONS_SENT = 30;
+/** Characters of each question text handed to a session; the stored text may be longer. */
+export const QUESTION_TEXT_SENT = 500;
 
 export const CARD_TITLE_PREFIX = '整理記憶 ';
 export const CARD_PROJECT = 'ownmind';
@@ -146,7 +160,7 @@ export async function buildConsolidationCandidates(query, userId, { pairs: wantP
 /**
  * Archive one memory row: status, timestamps, the history row, and the open question it
  * answers. Shared by the route (which checks access and the sync token first) and the job
- * (which archives after two unanswered showings). The caller has checked type and status.
+ * (which archives after two unanswered asks). The caller has checked type and status.
  *
  * @returns {Promise<object|null>} the updated row, or null when nothing matched
  */
@@ -183,7 +197,7 @@ export async function answerOpenQuestions(query, memoryId) {
 
 /**
  * What `/init` says about the consolidation: the open card, the unshown report of the last
- * done card, and up to three questions. Each part inside its own try, so a database without
+ * done card, and up to QUESTIONS_SENT open questions about active memories. Each part inside its own try, so a database without
  * migration 034 (or 030) still answers init.
  */
 export async function buildConsolidationState(query, userId, { logger = console } = {}) {
@@ -205,10 +219,12 @@ export async function buildConsolidationState(query, userId, { logger = console 
   }
   try {
     const qs = await query(
-      `SELECT id, memory_id, project, question FROM consolidation_questions
-        WHERE user_id = $1 AND answered_at IS NULL AND asked_count < 2
-        ORDER BY created_at ASC
-        LIMIT ${MAX_QUESTIONS}`,
+      `SELECT q.id, q.memory_id, q.project, LEFT(q.question, ${QUESTION_TEXT_SENT}) AS question
+         FROM consolidation_questions q
+         JOIN memories m ON m.id = q.memory_id AND m.status = 'active'
+        WHERE q.user_id = $1 AND q.answered_at IS NULL AND q.asked_count < 2
+        ORDER BY q.created_at ASC
+        LIMIT ${QUESTIONS_SENT}`,
       [userId],
     );
     state.questions = qs.rows;
@@ -315,20 +331,19 @@ export function createMemoryConsolidationRouter({ query, auth, logger = console 
   });
 
   /**
-   * POST /questions/asked { ids } — a session rendered these; count the showing.
+   * POST /questions/:id/asked — the AI has just asked the person this question in the
+   * conversation (ownmind_question_asked). This, and nothing else, counts an ask: the daily
+   * job archives a project memory only after two asks on different days and 14 days of
+   * silence after the latest (issue #230).
    *
-   * The hook reports on every session start, `/compact` and resume included, so one
-   * morning of restarts would otherwise reach `asked_count >= 2` and the job would archive
-   * the memory before the person ever read the question. A showing counts once per
-   * calendar day (Asia/Taipei); `last_asked_at` moves on every call so the 14-day clock
-   * still starts from the latest showing.
+   * An ask counts once per calendar day (Asia/Taipei), so a follow-up in the same
+   * conversation is not a second ask; `last_asked_at` moves on every call so the 14-day clock
+   * starts from the latest time the person was actually asked.
    */
-  router.post('/questions/asked', async (req, res) => {
+  router.post('/questions/:id/asked', async (req, res) => {
     try {
-      const ids = Array.isArray(req.body?.ids)
-        ? req.body.ids.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0)
-        : [];
-      if (ids.length === 0) return res.json({ updated: 0 });
+      const parsed = parseRowId(req.params.id);
+      if (!parsed.ok) return res.status(400).json({ error: 'id must be a question id' });
       const r = await query(
         `UPDATE consolidation_questions
             SET asked_count = asked_count + CASE
@@ -336,15 +351,27 @@ export function createMemoryConsolidationRouter({ query, auth, logger = console 
                     OR (last_asked_at AT TIME ZONE 'Asia/Taipei')::date <> (NOW() AT TIME ZONE 'Asia/Taipei')::date
                   THEN 1 ELSE 0 END,
                 last_asked_at = NOW()
-          WHERE id = ANY($1::int[]) AND user_id = $2 AND answered_at IS NULL
-          RETURNING id`,
-        [ids, req.user.id],
+          WHERE id = $1 AND user_id = $2 AND answered_at IS NULL
+          RETURNING id, memory_id, asked_count, last_asked_at`,
+        [parsed.id, req.user.id],
       );
-      res.json({ updated: r.rows.length });
+      if (!r.rows[0]) return res.status(404).json({ error: 'No open question with this id' });
+      res.json(r.rows[0]);
     } catch (err) {
-      logger.error('consolidation questions/asked failed', { error: err.message });
-      res.status(500).json({ error: 'Failed to mark the questions asked' });
+      logger.error('consolidation question asked failed', { error: err.message });
+      res.status(500).json({ error: 'Failed to mark the question asked' });
     }
+  });
+
+  /**
+   * POST /questions/asked { ids } — sent by hooks before issue #230 for every question they
+   * put into a session's context. Being handed to the AI is not being asked: the AI may never
+   * raise it (it waits for the conversation to touch the project), and the person may be in
+   * another project that day. Counting these let a memory be archived without the person
+   * ever seeing the question. Answered so those hooks do not log a failure; counts nothing.
+   */
+  router.post('/questions/asked', (req, res) => {
+    res.json({ updated: 0 });
   });
 
   /** PUT /report-shown { task_id } — the one-line report went out once; do not repeat it. */

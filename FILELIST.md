@@ -27,6 +27,19 @@ tests/select-rules-contextual-quota.test.js (new)        — 17 standing rules p
 tests/compliance-select-only.test.js                     — the rule query must select m.tier, and the critical rule wins the budget through the route
 tests/enforcement-judge.test.js                          — the always-rules-first test now expects the tag matches to keep all four slots
 
+### 整理記憶的題目要 AI 真的問過才算數（issue #230）
+
+db/036_consolidation_questions_asked_in_chat.sql (new)   — every open consolidation question restarts at asked_count 0, last_asked_at NULL: the counts so far were session-start showings, not asks
+src/routes/memory-consolidation.js                       — POST /questions/:id/asked counts one ask (once per Taipei day); POST /questions/asked, sent by older hooks on every showing, answers { updated: 0 } and counts nothing; init and sync-token hand over up to QUESTIONS_SENT (30) open questions about active memories, text cut to 500 characters, so the hook can pick this project's
+src/jobs/memory-consolidation.js                         — only an ask reported by the AI counts toward the 14-day archive; open questions about a memory that is no longer active, or never asked for UNASKED_QUESTION_DAYS (90), are closed and the memory is kept
+mcp/lib/memory-keeping.js, mcp/index.js                  — new tool ownmind_question_asked({ question_id }), no undo notice; ownmind_ask_later's description says how an ask is counted
+hooks/lib/session-live-state.js                          — markConsolidationShown marks only the report; questions are no longer reported as asked
+hooks/lib/render-session-context.js                      — a question tied to a project is rendered only in a session whose aliases match it; the AI is told to call ownmind_question_asked right after asking
+hooks/ownmind-session-start.js, hooks/lib/session-start-output.js — comments follow the single mark
+skills/ownmind-consolidate.md, skills/ownmind-memory.md  — how a parked question counts as asked; ownmind_question_asked in the tool table
+tests/ai-keeps-the-memory.test.js                        — against a real Postgres: a showing counts nothing, an ask counts once per day, another person's or an unknown question is refused, a question only shown on two days is not archived 30 days later, migration 036 resets shown counts, a never-asked question is closed after 90 days and one about a disabled memory is no longer handed out
+tests/session-start-render.test.js, tests/session-start-live-state.test.js, tests/session-start-marks.test.js, tests/mcp-memory-keeping-tools.test.js — project filtering, the new instruction, no questions/asked request from either entry point, the new tool's route and description
+
 ### 版本與套件
 
 mcp/package-lock.json                                    — cross-spawn 7.1.2 (Dependabot #227)

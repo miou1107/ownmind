@@ -416,6 +416,37 @@ describe('renderSessionContext — consolidation (v1.33.0)', () => {
     assert.match(out, /ownmind_archive/);
   });
 
+  it('a question about another project is not handed to this session (issue #230)', () => {
+    const questions = [
+      { id: 201, memory_id: 601, project: 'project-b', question: 'Q about B?' },
+      { id: 202, memory_id: 602, project: 'project-a', question: 'Q about A?' },
+      { id: 203, memory_id: 603, project: null, question: 'Q about no project?' },
+      { id: 204, memory_id: 604, project: 'project-a-admin', question: 'Q about the A admin?' },
+      { id: 205, memory_id: 605, project: 'Project-A', question: 'Q about A, other case?' },
+    ];
+    const out = renderSessionContext({ ...base, consolidation: { card: null, report: null, questions } }, [], {
+      tip: () => '', t: zh, project: 'project-a', projectAliases: ['project-a'],
+    });
+    assert.doesNotMatch(out, /Q#201/, 'project B is not asked about in project A');
+    assert.match(out, /- Q#202 about memory #602, project project-a: Q about A\?/);
+    assert.match(out, /- Q#203 about memory #603: Q about no project\?/);
+    assert.match(out, /- Q#204 /, 'a sub-project is the same project, as for handoffs');
+    assert.doesNotMatch(out, /Q#205/, 'three at most');
+    // Only B's question: the section is not printed at all.
+    const onlyB = renderSessionContext({ ...base, consolidation: { card: null, report: null, questions: questions.slice(0, 1) } }, [], {
+      tip: () => '', t: zh, project: 'project-a', projectAliases: ['project-a'],
+    });
+    assert.doesNotMatch(onlyB, /Questions for the person/);
+  });
+
+  it('the AI is told to report each question it actually asked (issue #230)', () => {
+    const questions = [{ id: 301, memory_id: 701, project: null, question: 'Still needed?' }];
+    const out = renderSessionContext({ ...base, consolidation: { card: null, report: null, questions } }, [], { tip: () => '', t: zh });
+    assert.match(out, /ownmind_question_asked\(\{ question_id: <Q#> \}\)/);
+    assert.match(out, /not when you only read it here/i);
+    assert.doesNotMatch(out, /asked twice with no answer archives its memory on its own/, 'the old sentence counted a showing as an ask');
+  });
+
   it('nothing to say prints nothing', () => {
     for (const c of [undefined, null, {}, { card: null, report: null, questions: [] }, { card: { id: 1, status: 'done' } }]) {
       const out = renderSessionContext({ ...base, consolidation: c }, [], { tip: () => '', t: zh });

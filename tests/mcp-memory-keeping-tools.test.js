@@ -39,6 +39,8 @@ const NEW_TOOLS = [
   'ownmind_lesson_set',
   'ownmind_task_reopen',
   'ownmind_handoff_reopen',
+  // issue #230: the AI reports a parked question it actually put to the person
+  'ownmind_question_asked',
 ];
 
 const UNDO_SUFFIX = '要撤銷跟我說一聲';
@@ -122,6 +124,7 @@ describe('v1.33.0 — the nine tools are registered and handled', () => {
     assert.deepEqual(requiredOf(extractToolBlock('ownmind_task_reopen')), ['id']);
     assert.deepEqual(requiredOf(extractToolBlock('ownmind_handoff_reopen')), ['id']);
     assert.deepEqual(requiredOf(extractToolBlock('ownmind_consolidation_candidates')), []);
+    assert.deepEqual(requiredOf(extractToolBlock('ownmind_question_asked')), ['question_id']);
   });
 
   it('lesson_set accepts exactly promoted | dismissed', () => {
@@ -149,6 +152,11 @@ describe('v1.33.0 — the nine tools are registered and handled', () => {
     // ask_later is for what the machine cannot answer.
     const ask = descriptionOf(extractToolBlock('ownmind_ask_later'));
     assert.match(ask, /git log|file system|server/i);
+    assert.match(ask, /ownmind_question_asked/, 'ask_later says how an ask is counted');
+    // question_asked is called after asking, never for a question only read in the context.
+    const asked = descriptionOf(extractToolBlock('ownmind_question_asked'));
+    assert.match(asked, /after you (have )?asked/i);
+    assert.match(asked, /not .*session start|only read/i);
     // the disable description now points at archive for ended subjects.
     const disable = descriptionOf(extractToolBlock('ownmind_disable'));
     assert.match(disable, /ownmind_archive/);
@@ -199,6 +207,12 @@ describe('v1.33.0 — the action table: method, path, body', () => {
     assert.equal(out.notice, '已記下要問你的問題（記憶 #300），要撤銷跟我說一聲');
   });
 
+  it('question_asked: POST /api/memory/consolidation/questions/:id/asked {sync_token}, no undo notice (issue #230)', async () => {
+    const { out, calls } = await run('ownmind_question_asked', { question_id: 41 }, { id: 41, asked_count: 1 });
+    assert.deepEqual(calls, [{ method: 'POST', path: '/api/memory/consolidation/questions/41/asked', body: { sync_token: token } }]);
+    assert.deepEqual(out, { id: 41, asked_count: 1 }, 'nothing for the person to undo: they were just asked');
+  });
+
   it('lesson_set: PUT /api/session/lessons/:id/set {status, reason?, sync_token}', async () => {
     const kept = await run('ownmind_lesson_set', { id: 7, status: 'promoted' });
     assert.deepEqual(kept.calls, [{ method: 'PUT', path: '/api/session/lessons/7/set', body: { status: 'promoted', sync_token: token } }]);
@@ -225,7 +239,11 @@ describe('v1.33.0 — the action table: method, path, body', () => {
   });
 
   it('every write returns the server body plus a notice ending in the undo phrase', async () => {
-    const writes = Object.keys(KEEPING_ACTIONS).filter((n) => KEEPING_ACTIONS[n].method !== 'GET');
+    const allWrites = Object.keys(KEEPING_ACTIONS).filter((n) => KEEPING_ACTIONS[n].method !== 'GET');
+    // ownmind_question_asked (issue #230) records that the person was asked; it changes no
+    // memory, so there is nothing to offer an undo for. Every other write carries a notice.
+    assert.deepEqual(allWrites.filter((n) => !KEEPING_ACTIONS[n].notice), ['ownmind_question_asked']);
+    const writes = allWrites.filter((n) => KEEPING_ACTIONS[n].notice);
     assert.equal(writes.length, 8);
     for (const name of writes) {
       const { out } = await run(name, { id: 1, keep: 1, drop: 2, reason: 'r', decision: 'd', source_id: 3, memory_id: 1, question: 'q', status: 'promoted' });

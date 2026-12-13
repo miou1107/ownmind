@@ -94,9 +94,11 @@ were promoted automatically at log time; you will see them as `promoted`.
 
 Do not write a report into the conversation yourself; the server renders one line at the
 next session start from the history rows. Questions you parked with `ownmind_ask_later`
-reach the person in a session of the matching project, at most three at a time; a
-question shown twice without an answer is archived automatically and listed in the next
-report.
+reach the person in a session of the matching project, at most three at a time. The AI in
+that session calls `ownmind_question_asked(question_id)` right after it puts a question to the person;
+a question that was only listed at session start does not count. A question asked on two
+different days and still unanswered 14 days later has its project memory archived
+automatically, and the archive is listed in the next report.
 
 When the person later says 還原 / 撤銷 / 那條不該歸檔: `ownmind_restore(id)` for archived
 memories; for a merge, `ownmind_update` the kept memory back to its previous text (the old

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './helpers/app-server.js';
@@ -42,7 +43,7 @@ test('the AI keeps the memory: states, duplicates, consolidation, lessons, tasks
   let pool;
   try {
     const skipped = db.applyMigrations(path.join(repoRoot, 'db'));
-    assert.equal(skipped.some((s) => /^0(0[125]|27|30|34)_/.test(s)), false,
+    assert.equal(skipped.some((s) => /^0(0[125]|27|30|34|36)_/.test(s)), false,
       `core migrations failed to apply: ${skipped.join('; ')}`);
 
     process.env.DB_HOST = '127.0.0.1';
@@ -271,14 +272,32 @@ test('the AI keeps the memory: states, duplicates, consolidation, lessons, tasks
     assert.equal(leakyQuestion.status, 400, JSON.stringify(leakyQuestion.json));
     assert.equal(leakyQuestion.json.redirect_tool, 'ownmind_set_secret');
     assert.equal(db.psql(`SELECT question FROM consolidation_questions WHERE id = ${q1.json.id}`).trim(), 'Adam 說什麼時候開 API？', 'the open question kept its text');
-    const asked = await call('POST', '/api/memory/consolidation/questions/asked', { ids: [q1.json.id] });
-    assert.deepEqual(asked.json, { updated: 1 });
+    // Issue #230: hooks before this fix report every question they put into a session's
+    // context as asked. Being handed to the AI is not being asked: the route still answers
+    // those hooks, and counts nothing.
+    const shownOnly = await call('POST', '/api/memory/consolidation/questions/asked', { ids: [q1.json.id] });
+    assert.equal(shownOnly.status, 200, JSON.stringify(shownOnly.json));
+    assert.deepEqual(shownOnly.json, { updated: 0 });
+    assert.equal(count(`SELECT asked_count FROM consolidation_questions WHERE id = ${q1.json.id}`), 0, 'a showing is not an ask');
+    assert.equal(db.psql(`SELECT last_asked_at IS NULL FROM consolidation_questions WHERE id = ${q1.json.id}`).trim(), 't');
+    // The AI reports the question once it has put it to the person, in the conversation.
+    const asked = await call('POST', `/api/memory/consolidation/questions/${q1.json.id}/asked`, {});
+    assert.equal(asked.status, 200, JSON.stringify(asked.json));
+    assert.equal(asked.json.id, q1.json.id);
+    assert.equal(asked.json.asked_count, 1);
     assert.equal(count(`SELECT asked_count FROM consolidation_questions WHERE id = ${q1.json.id}`), 1);
-    // The hook reports a showing on every session start, /compact and resume included. A
-    // question counts as asked once per calendar day, or two restarts would expire it.
-    const askedAgain = await call('POST', '/api/memory/consolidation/questions/asked', { ids: [q1.json.id] });
-    assert.deepEqual(askedAgain.json, { updated: 1 }, 'the row is still touched (last_asked_at moves)');
-    assert.equal(count(`SELECT asked_count FROM consolidation_questions WHERE id = ${q1.json.id}`), 1, 'a second showing the same day is not a second ask');
+    // Asking again the same day (a follow-up in the same conversation) is not a second ask.
+    const askedAgain = await call('POST', `/api/memory/consolidation/questions/${q1.json.id}/asked`, {});
+    assert.equal(askedAgain.json.asked_count, 1, 'a second ask the same day is not a second ask');
+    // Someone else's question, an unknown id and a malformed id are refused.
+    // Disabled, so the second user has no active memory and gets no consolidation card below.
+    db.psql(`INSERT INTO memories (id, user_id, type, title, content, status) VALUES (990001, 2, 'project', 'other', 'other', 'disabled')
+             ON CONFLICT DO NOTHING;
+             INSERT INTO consolidation_questions (id, user_id, memory_id, question) VALUES (990001, 2, 990001, 'other?')`);
+    assert.equal((await call('POST', '/api/memory/consolidation/questions/990001/asked', {})).status, 404);
+    assert.equal(count('SELECT asked_count FROM consolidation_questions WHERE id = 990001'), 0, "another person's question is untouched");
+    assert.equal((await call('POST', '/api/memory/consolidation/questions/999999/asked', {})).status, 404);
+    assert.equal((await call('POST', '/api/memory/consolidation/questions/abc/asked', {})).status, 400);
 
     // ── 7. The card, the report, the expiry ─────────────────────────────────────────
     const now = new Date();
@@ -313,8 +332,8 @@ test('the AI keeps the memory: states, duplicates, consolidation, lessons, tasks
     assert.equal(state.consolidation.report, null);
     assert.deepEqual(state.consolidation.questions, [{ id: q1.json.id, memory_id: waiting.id, project: 'taiwan-pass', question: 'Adam 說什麼時候開 API？' }]);
     db.psql(`UPDATE consolidation_questions SET last_asked_at = NOW() - INTERVAL '1 day' WHERE id = ${q1.json.id}`);
-    await call('POST', '/api/memory/consolidation/questions/asked', { ids: [q1.json.id] });
-    assert.equal(count(`SELECT asked_count FROM consolidation_questions WHERE id = ${q1.json.id}`), 2, 'a showing on another day counts');
+    const askedNextDay = await call('POST', `/api/memory/consolidation/questions/${q1.json.id}/asked`, {});
+    assert.equal(askedNextDay.json.asked_count, 2, 'an ask on another day counts');
     assert.ok(db.psql(`SELECT last_asked_at > NOW() - INTERVAL '1 minute' FROM consolidation_questions WHERE id = ${q1.json.id}`).trim() === 't');
 
     db.psql(`UPDATE tasks SET status = 'done', done_at = NOW(), evidence = 'ran the card' WHERE id = ${card.id}`);
@@ -334,6 +353,42 @@ test('the AI keeps the memory: states, duplicates, consolidation, lessons, tasks
     assert.deepEqual(shown.json, { ok: true });
     state = await init();
     assert.equal(state.consolidation.report, null, 'the report is shown once');
+
+    // Issue #230: a question that was only ever handed to the AI at session start — on two
+    // different days, by a hook that still reports showings — is not archived 14 days later.
+    // Rows written before the fix carry showings as asks; migration 036 starts them from zero.
+    db.psql(`INSERT INTO memories (id, user_id, type, title, content, tags)
+             VALUES (990002, 1, 'project', 'Project B vendor decision', 'waiting for the vendor', ARRAY['project:project-b'])`);
+    const shownQ = await call('POST', '/api/memory/consolidation/questions', { memory_id: 990002, question: 'Did the vendor reply?' });
+    assert.equal(shownQ.status, 201, JSON.stringify(shownQ.json));
+    await call('POST', '/api/memory/consolidation/questions/asked', { ids: [shownQ.json.id] });
+    db.psql(`UPDATE consolidation_questions SET created_at = NOW() - INTERVAL '30 days',
+               asked_count = 2, last_asked_at = NOW() - INTERVAL '15 days' WHERE id = ${shownQ.json.id}`);
+    db.psql(fs.readFileSync(path.join(repoRoot, 'db', '036_consolidation_questions_asked_in_chat.sql'), 'utf8'));
+    assert.equal(db.psql(`SELECT asked_count || '|' || (last_asked_at IS NULL) FROM consolidation_questions WHERE id = ${shownQ.json.id}`).trim(), '0|true',
+      'migration 036 restarts an open question counted from showings');
+    await call('POST', '/api/memory/consolidation/questions/asked', { ids: [shownQ.json.id] });
+    const runShown = await runMemoryConsolidation({ query, now });
+    assert.ok(!runShown.expired.includes(990002), 'a question nobody asked does not archive its memory');
+    assert.equal(db.psql('SELECT status FROM memories WHERE id = 990002').trim(), 'active');
+    assert.equal(db.psql(`SELECT answered_at IS NULL FROM consolidation_questions WHERE id = ${shownQ.json.id}`).trim(), 't', 'the question stays open, to be asked');
+
+    // A question no session asked in 90 days is closed; its memory stays active.
+    db.psql(`UPDATE consolidation_questions SET created_at = NOW() - INTERVAL '91 days' WHERE id = ${shownQ.json.id}`);
+    const runAged = await runMemoryConsolidation({ query, now });
+    assert.ok(runAged.closed.includes(shownQ.json.id), 'a question never asked in 90 days is closed');
+    assert.ok(!runAged.expired.includes(990002));
+    assert.equal(db.psql('SELECT status FROM memories WHERE id = 990002').trim(), 'active', 'closing an unasked question archives nothing');
+
+    // A question about a memory that was disabled is neither handed out nor left open.
+    const disabledQ = await call('POST', '/api/memory/consolidation/questions', { memory_id: 990002, question: 'Is the vendor contract still needed?' });
+    assert.equal(disabledQ.status, 201, JSON.stringify(disabledQ.json));
+    assert.ok((await init()).consolidation.questions.some((q) => q.id === disabledQ.json.id));
+    db.psql("UPDATE memories SET status = 'disabled' WHERE id = 990002");
+    assert.ok(!(await init()).consolidation.questions.some((q) => q.id === disabledQ.json.id), 'a disabled memory is not asked about');
+    const runDisabled = await runMemoryConsolidation({ query, now });
+    assert.ok(runDisabled.closed.includes(disabledQ.json.id), 'the job closes the question of a disabled memory');
+    db.psql('DELETE FROM memories WHERE id = 990002');
 
     // A question asked twice, unanswered for 14 days: the memory is archived by the job.
     db.psql(`UPDATE consolidation_questions SET asked_count = 2, last_asked_at = NOW() - INTERVAL '15 days' WHERE id = ${q1.json.id}`);
