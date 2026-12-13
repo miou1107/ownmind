@@ -1,5 +1,15 @@
 # OwnMind 檔案結構
 
+## 未發版修改（2026-12-13，AI 修改記憶時附加資料改成逐欄位合併，issue #229）
+
+src/utils/metadata-patch.js                              — new: splitMetadataPatch (sent keys to set, keys sent as null to remove), previewMetadataPatch (the merged result the pre-write checks read), inheritableMetadata (what POST /merge carries from the dropped memory: keys the kept one lacks, never counters or provenance; the daily-tip keys and required_skills with its source move only as a group)
+src/routes/memory.js                                     — PUT /:id applies metadata as a patch in SQL (`metadata || set - remove`) instead of replacing the column; refuses metadata that is not an object; the secret guard and iron-rule lint read the merged result, and the invocable-standard check runs on it only when the patch touches a daily-tip key; required_skills: null drops the stored list so the rule is read again; POST /merge carries the dropped memory's settings into the kept one and names them under `inherited` in the merge history
+mcp/index.js                                             — ownmind_update's metadata description: merged, a key sent as null is removed, a sent nested object replaces that key whole
+shared/required-skills.js                                — comment updated for merged updates
+tests/memory-update-metadata-merge.test.js               — new, real database: provenance-only and skills-only updates keep origin_context, verification, enforcement and stats; a sent verification replaces the old one whole; null removes a key; required_skills: null re-reads the rule; project memories merge too; adding invocation_projects to an askable standard passes, removing its hint is refused, and a provenance-only update to a standard with older tip fields passes; non-object metadata is refused; merge carries verification and enforcement but not stats, merge history or a skills source without its list, and records what it carried
+tests/metadata-patch.test.js                             — new: unit tests for the three helpers, including grouped keys moving whole or not at all
+tests/invocable-standard-tips.test.js, tests/required-skills.test.js, tests/required-skills-route.test.js — follow the merged update
+
 ## v1.33.17 修改（2026-12-03，README 移除誤植的版本說明，併入相依套件更新 #219）
 
 README.md, docs/README.zh-TW.md, docs/README.ja.md      — 122 release bullets that had piled up under the first pain point removed (each ~200 KB → 41–52 KB); current version v1.33.17

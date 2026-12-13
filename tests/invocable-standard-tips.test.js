@@ -265,7 +265,8 @@ describe('wiring — the three places the list has to travel through', () => {
     const calls = src.match(/validateInvocableMetadata\(/g) || [];
     assert.ok(calls.length >= 2, 'both POST / and PUT /:id must validate');
     assert.match(src, /validateInvocableMetadata\(metadata, type\)/);
-    assert.match(src, /validateInvocableMetadata\(metadata, oldMemory\.type\)/);
+    // Since #229 an update validates the merged result, not only the keys that were sent.
+    assert.match(src, /validateInvocableMetadata\(metadataPreview, oldMemory\.type\)/);
   });
 
   it('the session-start hook renders one of the account’s own sentences', async () => {

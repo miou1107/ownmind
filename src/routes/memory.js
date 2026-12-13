@@ -19,6 +19,7 @@ import { buildOnboarding } from '../utils/onboarding.js';
 import { parseSyncTypes, parseSince, buildSyncQuery } from '../lib/memory-sync.js';
 import { attachStandardFragments, planChunkSync } from '../utils/standard-fragments.js';
 import { validateTierRequest, applyTierDefault } from '../utils/iron-rule-tier-validator.js';
+import { isPlainObject, splitMetadataPatch, previewMetadataPatch, inheritableMetadata, INVOCATION_KEYS } from '../utils/metadata-patch.js';
 import { buildIronRulesDigest, countByTier } from '../utils/iron-rule-digest.js';
 import { validateMemoryContent } from '../utils/memory-secret-guard.js';
 import { checkStandardUpload } from '../utils/standard-upload-check.js';
@@ -1776,6 +1777,16 @@ router.put('/:id', async (req, res) => {
     if (rawTitle !== undefined && (typeof rawTitle !== 'string' || rawTitle.trim() === '')) {
       return res.status(400).json({ error: 'title must be a non-empty string' });
     }
+    // Issue #229: metadata is a patch over the stored object (see src/utils/metadata-patch.js).
+    // `metadata: null` means "not sent", as COALESCE always treated it; anything else that is
+    // not an object has no keys to merge and used to be written over the whole column.
+    if (metadata !== undefined && metadata !== null && !isPlainObject(metadata)) {
+      return res.status(400).json({ error: 'metadata must be an object; send a key as null to remove it' });
+    }
+    const metadataPatch = isPlainObject(metadata) ? splitMetadataPatch(metadata) : null;
+    const metadataPreview = metadataPatch
+      ? previewMetadataPatch(oldMemory.metadata, metadataPatch)
+      : oldMemory.metadata;
     // Stored trimmed, so "Foo" -> "Foo " is not a phantom rename (it would
     // pollute history and churn the local memory-file slug).
     const title = typeof rawTitle === 'string' ? rawTitle.trim() : undefined;
@@ -1796,10 +1807,15 @@ router.put('/:id', async (req, res) => {
     }
 
     // v1.26.148: the same check on update — a standard acquires the flag this way far more
-    // often than at creation. `metadata` replaces the stored object wholesale (COALESCE on
-    // the column), so validating what the caller sent validates what will be stored.
-    if (metadata !== undefined) {
-      const invocableCheckPut = validateInvocableMetadata(metadata, oldMemory.type);
+    // often than at creation. Issue #229: metadata is merged now, so what will be stored is
+    // the merged result, not just what the caller sent; adding `invocation_projects` to a
+    // standard that is already askable must not demand the flag again. Only a patch that sets or
+    // removes a tip key is checked, so an update carrying provenance alone is never refused over
+    // tip fields stored before the current rules.
+    const touchesTip = metadataPatch
+      && [...Object.keys(metadataPatch.set), ...metadataPatch.remove].some((key) => INVOCATION_KEYS.includes(key));
+    if (touchesTip) {
+      const invocableCheckPut = validateInvocableMetadata(metadataPreview, oldMemory.type);
       if (!invocableCheckPut.ok) {
         return res.status(400).json({
           error: invocableCheckPut.error,
@@ -1831,7 +1847,7 @@ router.put('/:id', async (req, res) => {
       title: title !== undefined ? title : oldMemory.title,
       content: content !== undefined ? content : oldMemory.content,
       tags: tags !== undefined ? tags : oldMemory.tags,
-      metadata: metadata !== undefined ? metadata : oldMemory.metadata,
+      metadata: metadataPreview,
     };
     // v1.18.2 hotfix: skip content lint for metadata-only updates.
     //   Scenario: a backfill script only adds origin_context, not changing
@@ -1887,50 +1903,46 @@ router.put('/:id', async (req, res) => {
     // keeping COALESCE behavior consistent.
     const tierForUpdate = (tier === undefined || tier === null) ? null : tier;
 
-    // v1.19.1: secret-guard bypass → merge the warning entry into
-    // metadata.lint_warnings.
-    //   Base it on "the metadata about to be written" (what caller sent),
-    //   not oldMemory.metadata, to avoid duplicating old lint_warnings.
-    let metadataForUpdate = metadata !== undefined ? metadata : null;
+    // Issue #229: everything below builds one patch — the keys to set and the keys to remove —
+    // and the UPDATE applies it over the stored object in SQL. Nothing is rewritten from this
+    // request's earlier read, so a key the caller did not send keeps its stored value, and a
+    // rule_stats increment another session wrote in between is not lost.
+    const metadataSet = metadataPatch ? { ...metadataPatch.set } : {};
+    const metadataRemove = metadataPatch ? [...metadataPatch.remove] : [];
+
+    // v1.19.1: secret-guard bypass → append the warning entry to metadata.lint_warnings.
+    // A caller who echoes the stored list back already holds the old entries, so append to
+    // what they sent; otherwise to what is stored (none, if they just removed the list).
     if (secretGuardWarningPut) {
-      const baseMetadata = metadata && typeof metadata === 'object'
-        ? { ...metadata }
-        : (oldMemory.metadata && typeof oldMemory.metadata === 'object'
-           ? { ...oldMemory.metadata }
-           : {});
-      const existingWarnings = Array.isArray(baseMetadata.lint_warnings)
-        ? baseMetadata.lint_warnings
-        : [];
-      metadataForUpdate = {
-        ...baseMetadata,
-        lint_warnings: [...existingWarnings, secretGuardWarningPut],
-      };
+      let existingWarnings = [];
+      if (Array.isArray(metadataSet.lint_warnings)) existingWarnings = metadataSet.lint_warnings;
+      else if (!metadataRemove.includes('lint_warnings') && Array.isArray(oldMemory.metadata?.lint_warnings)) {
+        existingWarnings = oldMemory.metadata.lint_warnings;
+      }
+      metadataSet.lint_warnings = [...existingWarnings, secretGuardWarningPut];
     }
 
-    // Issue #139: keep `required_skills` current. `metadata` replaces the stored object, so a
-    // caller who sends metadata without the list would otherwise erase a list a person set;
-    // resolveRequiredSkills carries it over, and redoes a guessed one when the text changes.
-    //
-    // When the caller sent no metadata, only these two keys are written, merged in SQL: the
-    // rest of the stored object is not rewritten from this request's earlier read, which would
-    // drop a rule_stats increment another session wrote in between.
+    // Issue #139: keep `required_skills` current — a person's list survives an edit, a guess is
+    // redone when the text changes. `required_skills: null` drops the stored list, so the rule
+    // is read again from its text (the resolver sees no list), rather than failing validation.
     let showSkillsNote = false;
-    let requiredSkillsPatch = null;
     if (oldMemory.type === 'iron_rule') {
       const resolved = resolveRequiredSkills({
-        incoming: metadata,
-        previous: oldMemory.metadata,
+        incoming: metadataPatch ? metadataPatch.set : undefined,
+        previous: metadataPatch
+          ? previewMetadataPatch(oldMemory.metadata, { set: {}, remove: metadataPatch.remove })
+          : oldMemory.metadata,
         content: merged.content,
         contentChanged,
       });
       if (!resolved.ok) return res.status(400).json({ error: resolved.error });
-      if (metadataForUpdate && typeof metadataForUpdate === 'object' && !Array.isArray(metadataForUpdate)) {
-        metadataForUpdate = { ...metadataForUpdate, ...resolved.fields };
-      } else {
-        requiredSkillsPatch = JSON.stringify(resolved.fields);
-      }
+      Object.assign(metadataSet, resolved.fields);
       showSkillsNote = contentChanged || !Array.isArray(oldMemory.metadata?.required_skills);
     }
+
+    // A key both removed and set again (required_skills above) is set, not removed.
+    const metadataRemoveFinal = metadataRemove.filter((key) => !Object.hasOwn(metadataSet, key));
+    const hasMetadataChange = Object.keys(metadataSet).length > 0 || metadataRemoveFinal.length > 0;
 
     const result = await query(
       `UPDATE memories
@@ -1938,9 +1950,9 @@ router.put('/:id', async (req, res) => {
            content = COALESCE($2, content),
            tags = COALESCE($3, tags),
            metadata = CASE
-             WHEN $9::jsonb IS NULL THEN COALESCE($4, metadata)
-             WHEN jsonb_typeof(metadata) = 'object' THEN metadata || $9::jsonb
-             ELSE $9::jsonb
+             WHEN $4::jsonb IS NULL THEN metadata
+             ELSE (CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata ELSE '{}'::jsonb END
+                   || $4::jsonb) - $9::text[]
            END,
            previous_content = CASE WHEN $7::boolean THEN content ELSE previous_content END,
            tier = COALESCE($8, tier),
@@ -1949,8 +1961,12 @@ router.put('/:id', async (req, res) => {
        RETURNING *`,
       // The owner's id, not the caller's: an admin editing a team standard is authorized
       // above, and re-matching on req.user.id here would write nothing and return no row.
-      // $9 is only ever set when $4 is null (see requiredSkillsPatch above).
-      [title || null, content || null, tags || null, metadataForUpdate, req.params.id, oldMemory.user_id, shouldBackup, tierForUpdate, requiredSkillsPatch]
+      // Stored metadata that is not an object (NULL, or a stray scalar) counts as empty.
+      [
+        title || null, content || null, tags || null,
+        hasMetadataChange ? JSON.stringify(metadataSet) : null,
+        req.params.id, oldMemory.user_id, shouldBackup, tierForUpdate, metadataRemoveFinal,
+      ]
     );
 
     const memory = result.rows[0];
@@ -2288,18 +2304,23 @@ router.post('/merge', async (req, res) => {
       [reason, b.id]
     );
     if (dropped.rows.length === 0) return res.status(409).json({ error: 'drop changed while merging; read it again' });
+    // Issue #229: the dropped memory's settings that the kept one lacks (its verification,
+    // enforcement, required skills) move over, so merging a duplicate cannot cost the kept
+    // rule a check only the duplicate carried. `$3 || metadata` lets the kept row's own keys win.
+    const inherited = inheritableMetadata(b.metadata, a.metadata);
     const kept = await query(
       `UPDATE memories
           SET metadata = jsonb_set(
-                COALESCE(CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata END, '{}'::jsonb),
+                $3::jsonb || COALESCE(CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata END, '{}'::jsonb),
                 '{merged_from}',
                 COALESCE(CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata->'merged_from' END, '[]'::jsonb) || to_jsonb($1::int)),
               updated_at = NOW()
         WHERE id = $2
         RETURNING *`,
-      [b.id, a.id]
+      [b.id, a.id, JSON.stringify(inherited)]
     );
-    const historyMeta = JSON.stringify({ keep: a.id, drop: b.id });
+    // `inherited` names the keys the kept row picked up, so undoing the merge can take them off.
+    const historyMeta = JSON.stringify({ keep: a.id, drop: b.id, inherited: Object.keys(inherited) });
     await query(
       `INSERT INTO memory_history (memory_id, changed_by, change_type, content, metadata)
        VALUES ($1, 'api', 'merge', $2, $3), ($4, 'api', 'merge', $5, $3)`,
