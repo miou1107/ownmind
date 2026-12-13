@@ -8,6 +8,15 @@ client/package.json, client/package-lock.json            — react-router-dom ^7
 mcp/package-lock.json                                    — hono 4.13.23 (Dependabot #219)
 package.json, package-lock.json                         — version 1.33.17
 
+## v1.33.19 修改（2026-12-13，「我的對話」頁只列出自己的鐵律，issue #228）
+
+src/routes/me.js                                         — the compliance table SQL moved into the exported myComplianceSql(timeFilter) and limited to the caller's own rules (m.user_id = $1); before, every user's active iron rules were listed and the caller's counts repeated on rules sharing a code
+src/routes/me-overview.js                                — the title lookup prefers a rule the caller may read (own or team standard) and marks readable_by_caller; the personal card leaves a colleague's private rule untitled, the admin team card is unchanged
+tests/me-overview.test.js, tests/overview-numbers.test.js — fixtures carry readable_by_caller; a code only a colleague owns stays untitled on the personal card
+tests/me-compliance-own-rules-real-db.test.js (new)      — against a real Postgres: two users who both have a rule with the same code each see only their own active rules and only their own counts
+package.json, package-lock.json                          — version 1.33.19
+README.md, docs/README.zh-TW.md, docs/README.ja.md      — current version v1.33.19
+
 ## v1.33.18 修改（2026-12-10，團隊規範的小提示可以限定專案）
 
 shared/invocable-standards.js                            — metadata.invocation_projects (non-empty list of project names, needs user_invocable: true) validated on write; buildInvocableStandards carries it as a normalised `projects` key only when present, drops a standard whose list is unusable, and de-duplicates on sentence plus scope; splitInvocableStandards / standardsFromPayload move scoped entries to their own init key; hintsFromStandards(standards, projectAliases) keeps a scoped sentence only when an alias matches, without case, and drops it when no project is known

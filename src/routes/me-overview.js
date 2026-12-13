@@ -333,17 +333,25 @@ export async function buildOverview({ query, user, rangeDays, canonicalHost, now
 
   const codes = [...new Set([...mine.top_missed, ...(teamRules?.top_missed ?? [])].map((r) => r.code))];
   if (codes.length) {
-    // Codes are per owner (IR-XXX can be two people's different rules), so the caller's own
-    // rule wins, then an active one, then the newest. One lookup for both cards.
+    // Codes are per owner (IR-XXX can be two people's different rules), so a rule the caller
+    // may read (their own, or a team standard) wins, then the caller's own, then an active
+    // one, then the newest. One lookup for both cards.
     const titles = await query(
-      `SELECT DISTINCT ON (code) code, title
+      `SELECT DISTINCT ON (code) code, title,
+              (user_id = $2 OR type = 'team_standard') AS readable_by_caller
          FROM memories
         WHERE type IN ('iron_rule', 'team_standard') AND code = ANY($1::text[])
-        ORDER BY code, (user_id = $2) DESC, (status = 'active') DESC, id DESC`,
+        ORDER BY code, (user_id = $2 OR type = 'team_standard') DESC, (user_id = $2) DESC,
+                 (status = 'active') DESC, id DESC`,
       [codes, uid],
     );
-    const titleOf = new Map((titles.rows ?? []).map((r) => [r.code, r.title]));
-    for (const r of [...mine.top_missed, ...(teamRules?.top_missed ?? [])]) r.title = titleOf.get(r.code) ?? null;
+    const rows = titles.rows ?? [];
+    // The personal card never shows a colleague's private rule title: when the caller reported
+    // a code they do not own (issue #228), the card falls back to "untitled" instead.
+    const myTitleOf = new Map(rows.filter((r) => r.readable_by_caller).map((r) => [r.code, r.title]));
+    const titleOf = new Map(rows.map((r) => [r.code, r.title]));
+    for (const r of mine.top_missed) r.title = myTitleOf.get(r.code) ?? null;
+    for (const r of teamRules?.top_missed ?? []) r.title = titleOf.get(r.code) ?? null;
   }
 
   const rules = { ...mine, unreported: int(orphans.rows[0]?.orphan_count) };

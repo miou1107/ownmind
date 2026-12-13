@@ -85,8 +85,8 @@ const baseAnswers = () => [
   ['FROM tasks', [{ id: 3, title: '重錄 6 張截圖', project: 'idaytour', done_at: '2026-10-06T01:00:00Z' }]],
   ['FROM bug_reports', [{ id: 9, title: '收工面板讀不到日誌', reporter_name: 'Eric', updated_at: '2026-10-08T02:00:00Z' }]],
   ['FROM memories', [
-    { code: 'IR-007', title: '回我話要用白話中文' },
-    { code: 'IR-004', title: '開工先同步遠端' },
+    { code: 'IR-007', title: '回我話要用白話中文', readable_by_caller: true },
+    { code: 'IR-004', title: '開工先同步遠端', readable_by_caller: true },
   ]],
 ];
 
@@ -136,6 +136,23 @@ describe('buildOverview — AI 守規矩', () => {
       [['IR-007', 5], ['IR-004', 4], ['IR-009', 2]]);
     assert.equal(o.rules.top_missed[0].title, '回我話要用白話中文');
     assert.equal(o.rules.top_missed[2].title, null, 'a code with no memory has no title, not a made-up one');
+  });
+
+  it('never names a colleague\'s private rule on the caller\'s card (issue #228)', async () => {
+    // The caller's AI reported IR-009, a code only a colleague owns. The lookup can only find
+    // that colleague's rule, which the caller may not read, so the card shows no title.
+    const a = baseAnswers();
+    a[a.findIndex(([k]) => k === 'FROM memories')] = ['FROM memories', [
+      { code: 'IR-007', title: 'Own rule seven', readable_by_caller: true },
+      { code: 'IR-009', title: 'A colleague\'s private rule', readable_by_caller: false },
+    ]];
+    const { o, calls } = await build(user, a);
+    assert.equal(o.rules.top_missed.find((r) => r.code === 'IR-009').title, null);
+    assert.equal(o.rules.top_missed.find((r) => r.code === 'IR-007').title, 'Own rule seven');
+    const sql = calls.find((c) => c.sql.includes('FROM memories')).sql;
+    assert.match(sql, /\(user_id = \$2 OR type = 'team_standard'\) AS readable_by_caller/);
+    assert.match(sql, /ORDER BY code, \(user_id = \$2 OR type = 'team_standard'\) DESC/,
+      'a rule the caller may read is preferred over a colleague\'s rule with the same code');
   });
 
   it('a miss without a rule code counts against the rate but is never named', async () => {

@@ -313,6 +313,56 @@ router.put('/profile', async (req, res) => {
 });
 
 /**
+ * The "iron-rule compliance" table on the personal usage page: the caller's own active
+ * iron rules with the caller's compliance counts. `$1` is the caller's user id.
+ *
+ * Rule codes are numbered per owner (two people can each have an IR-XXX), so the rule list
+ * must be the caller's own; otherwise other people's rule titles show up here and the
+ * caller's counts are repeated on every rule that shares a code (issue #228).
+ *
+ * `timeFilter` is interpolated into the SQL as is. Pass only a fragment built from
+ * validated dates or a fixed whitelist, as the /report handler does; never user input.
+ */
+export function myComplianceSql(timeFilter) {
+  return `
+  WITH stats AS (
+    SELECT details->>'rule_code' AS rule_code,
+      COUNT(*) FILTER (
+        WHERE details->>'action' = 'comply'
+          AND COALESCE(details->>'source', '') NOT LIKE 'system_%'
+      ) AS comply,
+      COUNT(*) FILTER (
+        WHERE details->>'action' = 'skip'
+          AND COALESCE(details->>'source', '') NOT LIKE 'system_%'
+      ) AS skip,
+      COUNT(*) FILTER (
+        WHERE details->>'action' = 'violate'
+      ) AS violate,
+      COUNT(*) FILTER (
+        WHERE details->>'action' = 'observed_trigger'
+          OR (COALESCE(details->>'source', '') LIKE 'system_%'
+              AND details->>'action' = 'comply')
+      ) AS observed
+    FROM activity_logs
+    WHERE user_id = $1
+      AND event = 'iron_rule_compliance'
+      AND ts ${timeFilter}
+    GROUP BY rule_code
+  )
+  SELECT m.code AS rule_code, m.title,
+    COALESCE(s.comply, 0) AS comply,
+    COALESCE(s.skip, 0) AS skip,
+    COALESCE(s.violate, 0) AS violate,
+    COALESCE(s.observed, 0) AS observed
+  FROM memories m
+  LEFT JOIN stats s ON s.rule_code = m.code
+  WHERE m.user_id = $1
+    AND m.type = 'iron_rule' AND m.status = 'active' AND m.code IS NOT NULL
+  ORDER BY (COALESCE(s.comply,0) + COALESCE(s.skip,0) + COALESCE(s.violate,0) + COALESCE(s.observed,0)) DESC,
+    m.code ASC`;
+}
+
+/**
  * GET /report?range=14d — main usage-report aggregator endpoint.
  * Defaults to 14 days; switchable via ?range=7d/30d/all.
  */
@@ -398,49 +448,13 @@ router.get('/report', async (req, res) => {
       [me.id]
     );
 
-    // Iron-rule compliance: list every active iron rule with the user's
+    // Iron-rule compliance: the caller's own active iron rules with their
     // compliance stats (LEFT JOIN).
     // v1.17.41: separate observed (system auto-observation) into its own
     // column, distinct from AI manual comply.
     // Honesty: system_auto does not count as "complied"; it only counts as
     // "the system saw a trigger".
-    const myComplianceQ = await query(`
-      WITH stats AS (
-        SELECT details->>'rule_code' AS rule_code,
-          COUNT(*) FILTER (
-            WHERE details->>'action' = 'comply'
-              AND COALESCE(details->>'source', '') NOT LIKE 'system_%'
-          ) AS comply,
-          COUNT(*) FILTER (
-            WHERE details->>'action' = 'skip'
-              AND COALESCE(details->>'source', '') NOT LIKE 'system_%'
-          ) AS skip,
-          COUNT(*) FILTER (
-            WHERE details->>'action' = 'violate'
-          ) AS violate,
-          COUNT(*) FILTER (
-            WHERE details->>'action' = 'observed_trigger'
-              OR (COALESCE(details->>'source', '') LIKE 'system_%'
-                  AND details->>'action' = 'comply')
-          ) AS observed
-        FROM activity_logs
-        WHERE user_id = $1
-          AND event = 'iron_rule_compliance'
-          AND ts ${timeFilter}
-        GROUP BY rule_code
-      )
-      SELECT m.code AS rule_code, m.title,
-        COALESCE(s.comply, 0) AS comply,
-        COALESCE(s.skip, 0) AS skip,
-        COALESCE(s.violate, 0) AS violate,
-        COALESCE(s.observed, 0) AS observed
-      FROM memories m
-      LEFT JOIN stats s ON s.rule_code = m.code
-      WHERE m.type = 'iron_rule' AND m.status = 'active' AND m.code IS NOT NULL
-      ORDER BY (COALESCE(s.comply,0) + COALESCE(s.skip,0) + COALESCE(s.violate,0) + COALESCE(s.observed,0)) DESC,
-        m.code ASC`,
-      [me.id]
-    );
+    const myComplianceQ = await query(myComplianceSql(timeFilter), [me.id]);
 
     // Personal activity log (everything in the time window; the front-end
     // paginates).
