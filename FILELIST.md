@@ -1,12 +1,14 @@
 # OwnMind 檔案結構
 
-## 未發版修改（AI 說要提交或部署時，回話檢查會一併查提交、部署的鐵律，issue #237）
+## v1.33.20 修改（2026-12-13，AI 說要提交或部署時，回話檢查會一併查提交、部署的鐵律，issue #237）
 
 shared/helpers.js                                        — new inferActionTriggers(text): reads the actions a reply announces (commit / deploy, English and Chinese); a commit hash, "pre-commit", a release branch name, "release notes" or a bare 上線 is not an action
 src/lib/enforcement/select-rules.js                      — new action-match kind: rules tagged for an action the reply announces are selected through the alias table, with their own cap (6) outside the six contextual slots; they share the 20,000-character budget, spent tier first, then repo, keyword, standing, action, trigger tag, so a guessed action never pushes out a rule marked for every turn; an action the caller already sent as its trigger is matched as before
 hooks/lib/compliance-step.js                             — anySelectorMatches also matches rule tags against the actions the reply announces, so the client asks the server on the turns the server would check
 tests/select-rules-action-trigger.test.js (new)          — commit and deploy replies reach commit- and deploy-tagged rules, alias tags count, the action cap (and its override) and the character budget hold, a standing rule is kept ahead of an action match, a caller that sends trigger commit keeps the six contextual slots, inferActionTriggers positives and negatives
 tests/compliance-step-action-trigger.test.js (new)       — the client preflight asks the server when the reply announces a commit or deploy that a rule is tagged for, through the alias table, and not when only the user's prompt mentions it
+package.json, package-lock.json                          — version 1.33.20
+README.md, docs/README.zh-TW.md, docs/README.ja.md      — current version v1.33.20
 
 ## v1.33.19 修改（2026-12-13，鐵律與整理記憶的四項修正，issue #228～#231，併入相依套件更新 #227）
 
