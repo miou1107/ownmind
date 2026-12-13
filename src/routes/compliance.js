@@ -146,7 +146,7 @@ export function createComplianceRouter({ queryFn = defaultQuery, llmFn = default
       // and the standard this feature exists to enforce belongs to a colleague - measured
       // against a real database, an owner-scoped query cannot see it at all.
       const result = await queryFn(
-        `SELECT m.id, m.type, m.code, m.title, m.content, m.tags, m.metadata
+        `SELECT m.id, m.type, m.code, m.title, m.content, m.tags, m.metadata, m.tier
            FROM memories m
           WHERE m.status = 'active'
             AND m.type = ANY($2)

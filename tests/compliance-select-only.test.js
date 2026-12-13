@@ -160,3 +160,32 @@ test('the judging path is untouched by the new mode', async () => {
   assert.equal(json.outcome, 'clean');
   assert.equal(json.rules, undefined, 'and it does not start shipping rule text to everyone');
 });
+
+test('the rule query reads each rule\'s tier, so the budget can keep the severe ones (#231)', async () => {
+  // Without the column every rule arrives with no tier, normalizeTier calls them all
+  // "default", and ordering by severity silently does nothing in production while every unit
+  // test that hands selectRules a tier passes.
+  const seen = [];
+  const queryFn = async (sql) => {
+    if (/FROM users/i.test(sql)) return { rows: [{ enforcement_mode: 'check' }] };
+    if (/INSERT INTO compliance_checks/i.test(sql)) return { rows: [{ id: 77 }] };
+    if (/FROM memories/i.test(sql)) {
+      seen.push(sql);
+      return {
+        rows: [
+          { ...RULE_795, id: 10, tier: 'default', content: 'x'.repeat(12_000) },
+          { ...RULE_795, id: 20, tier: 'critical', content: 'y'.repeat(12_000) },
+        ],
+      };
+    }
+    return { rows: [] };
+  };
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => { req.user = { id: 1 }; next(); });
+  app.use('/api/compliance', createComplianceRouter({ queryFn, llmFn: noJudge }));
+
+  const { json } = await post(app, '/api/compliance/check', { ...PAYLOAD, mode: 'select' });
+  assert.match(seen[0], /\bm\.tier\b/, 'the rule query must select the tier column');
+  assert.deepEqual(json.rules.map((r) => r.id), [20], 'the critical rule wins the budget');
+});

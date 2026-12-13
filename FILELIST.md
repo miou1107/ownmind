@@ -1,5 +1,13 @@
 # OwnMind 檔案結構
 
+## 未發版 修改（2026-12-13，回話檢查挑鐵律的名額與順序，issue #231）
+
+src/lib/enforcement/select-rules.js                      — the count cap (6) counts contextual matches only (repo, keyword, trigger tag), so standing rules (always_check / trigger:always) no longer use up its slots; contextual matches are ranked by kind, then tier, then id; the 20,000-character budget is spent tier first (critical, default, advisory), then repo match, keyword match, standing rule, trigger-tag match, then id; a slot the budget frees goes to the next contextual match that fits; budget unchanged
+src/routes/compliance.js                                 — the rule query selects m.tier, so the budget order sees each rule's real tier
+tests/select-rules-contextual-quota.test.js (new)        — 17 standing rules plus two commit rules: both commit rules judged; cap counts contextual only; on a reply turn a keyword match survives a saturated character budget while a reply-tag match waits behind standing rules; a freed slot is refilled; critical kept ahead of an older default rule; an unknown tier counts as default
+tests/compliance-select-only.test.js                     — the rule query must select m.tier, and the critical rule wins the budget through the route
+tests/enforcement-judge.test.js                          — the always-rules-first test now expects the tag matches to keep all four slots
+
 ## v1.33.17 修改（2026-12-03，README 移除誤植的版本說明，併入相依套件更新 #219）
 
 README.md, docs/README.zh-TW.md, docs/README.ja.md      — 122 release bullets that had piled up under the first pain point removed (each ~200 KB → 41–52 KB); current version v1.33.17
