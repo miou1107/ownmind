@@ -278,8 +278,9 @@ export function resolveRequiredSkills({ incoming, previous, content, contentChan
   if (incoming && typeof incoming === 'object' && incoming.required_skills !== undefined) {
     const checked = normalizeRequiredSkills(incoming.required_skills);
     if (!checked.ok) return checked;
-    // The update tool tells callers to read the metadata and send all of it back, so the
-    // stored list often returns untouched. That is not a person deciding anything: keep
+    // Callers often read the metadata and send all of it back (the update tool asked for
+    // that before #229 made updates merge), so the stored list often returns untouched.
+    // That is not a person deciding anything: keep
     // whatever it was, or a guess would be frozen as a decision and never redone. Someone
     // confirming a guess as right says so with required_skills_source: 'manual'.
     const unchanged = hadList

@@ -836,6 +836,7 @@ OwnMind 使用 sync token 確保多工具環境下的記憶一致性。
 | `ownmind_restore(id)` | 把歸檔的記憶還原 |
 | `ownmind_decide(id, decision, source_id)` | 替「待決定」的記憶寫上決定，依據要是比它新的記憶 |
 | `ownmind_ask_later(memory_id, question)` | 整理時判斷不了的事，留一題等使用者在那個專案開對話時回答 |
+| `ownmind_question_asked(question_id)` | 在對話裡問過使用者某一題之後呼叫，用開場資料上的 Q# 編號；開場拿到題目但還沒問，不算問過 |
 | `ownmind_consolidation_candidates()` | 每月整理的候選清單 |
 | `ownmind_lesson_set(id, status, reason?)` | 教訓留下（promoted）或不留（dismissed） |
 | `ownmind_task_reopen(id, note?)` | 把做完的任務卡退回 |

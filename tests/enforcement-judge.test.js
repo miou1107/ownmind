@@ -112,8 +112,10 @@ test('always-tagged rules survive the budget ahead of tag matches', () => {
   const ids = selected.map((r) => r.id);
   assert.ok([900, 901, 902].every((id) => ids.includes(id)),
     `every always-rule must be selected, got ${ids}`);
-  assert.equal(selected.length, 4);
-  assert.equal(dropped.length, 5, 'the evicted tag matches are recorded, not lost');
+  // #231: the cap counts tag matches only, so the three always-rules no longer use up three
+  // of its four slots.
+  assert.equal(selected.length, 7);
+  assert.equal(dropped.length, 2, 'the evicted tag matches are recorded, not lost');
 });
 
 test('the count budget never evicts a rank-0 rule, even when they alone exceed it', () => {

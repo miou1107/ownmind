@@ -133,12 +133,12 @@ const additionalContext = renderSessionContext(initData, broadcasts, {
   machine: os.hostname(),
   missingSkills });
 
-// v1.33.0 — the consolidation report is relayed once and the questions count as asked once
-// they are in the context above. Sent *after* the write below, never before it: the shell hook
-// runs this script under `timeout 5`, and two slow requests ahead of the write cost the session
-// its whole context. Only on a fresh start (startup, clear) — a resume or a compact re-renders
-// what the person already saw and must not count a question as asked again. Both marks go out
-// together, each capped at 1.5s, and neither can throw; a failed mark means a repeat next start.
+// v1.33.0 — the consolidation report is relayed once. Its mark is sent *after* the write below,
+// never before it: the shell hook runs this script under `timeout 5`, and slow requests ahead of
+// the write cost the session its whole context. Only on a fresh start (startup, clear) — a
+// resume or a compact re-renders what the person already saw. Capped at 1.5s and cannot throw;
+// a failed mark means a repeat next start. Questions are not marked here: the AI reports the
+// ones it actually asked (issue #230).
 const marksAfterOutput = () => {
   try {
     if (!consolidationMarksOn(process.env.OWNMIND_HOOK_START_SOURCE)) return Promise.resolve();

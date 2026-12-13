@@ -46,7 +46,7 @@ const answers = [
     { rule_code: null, current: true, comply: 0, skip: 0, violate: 2, observed: 0 },
     { rule_code: 'IR-004', current: true, comply: 40, skip: 0, violate: 1, observed: 0 },
   ]],
-  ['FROM memories', [{ code: 'IR-004', title: '回我話要用白話中文' }]],
+  ['FROM memories', [{ code: 'IR-004', title: '回我話要用白話中文', readable_by_caller: true }]],
 ];
 const user = { id: 7, role: 'user' };
 const admin = { id: 1, role: 'admin' };

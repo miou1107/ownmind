@@ -21,8 +21,15 @@ import {
   CARD_TITLE_PREFIX, CARD_PROJECT, UNANSWERED_ARCHIVE_REASON,
 } from '../routes/memory-consolidation.js';
 
-/** Days after the second showing before an unanswered question settles itself. */
+/** Days after the second ask before an unanswered question settles itself. */
 export const UNANSWERED_QUESTION_DAYS = 14;
+/**
+ * Days a question may wait without ever being asked before it is closed. The memory stays
+ * active: nobody was asked, so nothing is archived (issue #230). The question only stops
+ * holding a place in the list a session start receives, where questions about a project
+ * the person no longer works in would otherwise crowd out the current project's.
+ */
+export const UNASKED_QUESTION_DAYS = 90;
 
 export const SKILL_LINE = '規則照 ownmind-consolidate 這個 skill 做';
 export const FIRST_CALL_LINE = '先呼叫 ownmind_consolidation_candidates';
@@ -70,7 +77,9 @@ export async function runMemoryConsolidation({ query = defaultQuery, now = new D
     if (inserted.rows.length > 0) created.push(userId);
   }
 
-  // Questions shown twice and left unanswered for two weeks.
+  // Questions the AI asked the person on two different days, unanswered for two weeks after
+  // the latest ask. Only ownmind_question_asked counts an ask (issue #230); a question that
+  // was merely put into a session's context is never counted.
   const stale = await query(
     `SELECT q.id, q.memory_id, m.type, m.status
        FROM consolidation_questions q JOIN memories m ON m.id = q.memory_id
@@ -93,8 +102,24 @@ export async function runMemoryConsolidation({ query = defaultQuery, now = new D
     await query('UPDATE consolidation_questions SET answered_at = NOW() WHERE id = $1 AND answered_at IS NULL', [q.id]);
   }
 
-  logger.info('memory consolidation finished', { month, created: created.length, expired: expired.length });
-  return { month, created, expired };
+  // Questions nobody will ask: the memory was disabled, archived or merged away (the disable
+  // route does not answer them), or the question waited UNASKED_QUESTION_DAYS without a
+  // single ask. Closed without touching the memory.
+  const closed = await query(
+    `UPDATE consolidation_questions q
+        SET answered_at = NOW()
+       FROM memories m
+      WHERE m.id = q.memory_id AND q.answered_at IS NULL
+        AND (m.status <> 'active'
+             OR (q.asked_count = 0 AND q.created_at < NOW() - INTERVAL '1 day' * $1))
+      RETURNING q.id`,
+    [UNASKED_QUESTION_DAYS],
+  );
+
+  logger.info('memory consolidation finished', {
+    month, created: created.length, expired: expired.length, closed: closed.rows.length,
+  });
+  return { month, created, expired, closed: closed.rows.map((r) => r.id) };
 }
 
 export function startMemoryConsolidationJob() {

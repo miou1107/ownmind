@@ -167,7 +167,7 @@ test('iron rules carry the skills they need, and init sends them', async (t) => 
 
     assert.equal(edited.json.metadata.tool, 'test', 'an edit that sent no metadata rewrote the rest of it');
 
-    // …and through metadata sent without it, which replaces the stored object.
+    // …and through metadata sent without it (merged over the stored object since #229).
     const replaced = await call('PUT', `/api/memory/${id}`, {
       metadata: { tool: 'other' }, update_reason: 'tool',
     });
