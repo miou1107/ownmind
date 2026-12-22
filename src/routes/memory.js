@@ -8,6 +8,7 @@ import { isAtLeast } from '../middleware/adminAuth.js';
 import { RULE_FULL_LAYER_SYNC, getEventDisplayName } from '../../shared/lint-event-types.js';
 import { shapeSearchResults, SEARCH_ROW_LIMIT } from '../../shared/memory-search-result.js';
 import { compressOldSessions } from './session.js';
+import { tooEarly as taskTooEarly, needsOwner as taskNeedsOwner } from './tasks.js';
 // v1.26.127: rendered, not duplicated — the MCP responses and this manual are one list.
 import { renderTipPool } from '../../shared/tips.js';
 import { computePeriodRange, groupFrictions } from '../utils/report.js';
@@ -619,18 +620,23 @@ router.get('/init', async (req, res) => {
     const initProject = typeof req.query.project === 'string' ? req.query.project.trim().slice(0, 255) : '';
     if (initProject) {
       try {
+        // Issue #242: a card still waiting for its time sorts after the ones that can be taken,
+        // and both markers ride along only when they apply (same shape as the hook's cards).
         const tr = await query(
-          `SELECT t.id, t.title, t.status, t.claimed_by, holder.name AS holder_name
+          `SELECT t.id, t.title, t.status, t.claimed_by, holder.name AS holder_name, t.not_before,
+                  ${taskTooEarly('t')} AS too_early, ${taskNeedsOwner('t')} AS needs_owner
              FROM tasks t LEFT JOIN users holder ON holder.id = t.claimed_by
             WHERE t.project = $1 AND t.status IN ('open', 'claimed')
               AND (t.is_private = FALSE OR t.user_id = $2 OR t.claimed_by = $2)
-            ORDER BY (t.claimed_by = $2) DESC NULLS LAST, t.status DESC, t.created_at ASC
+            ORDER BY (t.claimed_by = $2) DESC NULLS LAST, t.status DESC, ${taskTooEarly('t')} ASC, t.created_at ASC
             LIMIT 5`,
           [initProject, req.user.id],
         );
         tasksForProject = { project: initProject, cards: tr.rows.map((t) => ({
           id: t.id, title: t.title, status: t.status,
           holder: t.claimed_by === req.user.id ? 'you' : (t.holder_name || null),
+          ...(t.too_early === true ? { not_before: t.not_before } : {}),
+          ...(t.needs_owner === true ? { needs_owner: true } : {}),
         })) };
       } catch (err) {
         logger.warn('init tasks lookup failed', { error: err.message });

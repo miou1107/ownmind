@@ -4,7 +4,7 @@ import { apiGet, apiPut } from '../../api';
 import { notifyInboxChanged } from '../../hooks/useInboxCount';
 import { fmtDate } from '../../utils/fmtDate';
 import {
-  TASKS_MINE_PATH, TASKS_CLOSED_PATH, canReopen, moveReopened, reopenedCard, reopenErrorKey,
+  TASKS_MINE_PATH, TASKS_CLOSED_PATH, canReopen, moveReopened, reopenedCard, reopenErrorKey, cardMarker,
 } from './tasks-vm.js';
 
 // Task cards (v1.31.3): the cards this person owns or holds.
@@ -24,6 +24,7 @@ const STATUS_KEY = {
 
 export function TaskCard({ card, t, locale, busy, onReopen, canReopen: allowed }) {
   const holder = card.holder_name || null;
+  const marker = cardMarker(card);
   return (
     <li className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
       <div className="flex items-start justify-between gap-3">
@@ -35,6 +36,11 @@ export function TaskCard({ card, t, locale, busy, onReopen, canReopen: allowed }
             {card.owner_name ? ` · ${t('tasks.owned_by', { name: card.owner_name })}` : ''}
             {' · '}{fmtDate(card.created_at, locale)}
           </p>
+          {marker ? (
+            <p className="mt-1 text-xs text-amber-700">
+              {t(marker.key, marker.time ? { time: fmtDate(marker.time, locale) } : undefined)}
+            </p>
+          ) : null}
         </div>
         {allowed && canReopen(card) ? (
           <button

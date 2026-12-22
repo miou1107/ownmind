@@ -27,7 +27,7 @@ describe('normalizeTaskCreate — small by construction', () => {
   it('keeps a well-formed card and defaults the flags', () => {
     const n = normalizeTaskCreate({ project: ' om ', title: ' fix it ', body: 'x', links: { Issue: 'https://g/1' } });
     assert.equal(n.ok, true);
-    assert.deepEqual(n.task, { project: 'om', title: 'fix it', body: 'x', links: { issue: 'https://g/1' }, auto: false, is_private: false });
+    assert.deepEqual(n.task, { project: 'om', title: 'fix it', body: 'x', links: { issue: 'https://g/1' }, auto: false, is_private: false, not_before: null });
   });
 
   it('refuses a missing project or title, and a body past the cap, with a reason', () => {
@@ -121,7 +121,7 @@ describe('POST /api/tasks', () => {
     const q = scriptedQuery([[{ id: 12, status: 'open' }]]);
     const r = await request(buildApp(q), 'POST', '/api/tasks', { project: 'om', title: 'T', body: 'b', links: { issue: 'u' } });
     assert.equal(r.status, 201);
-    assert.deepEqual(q.calls[0].values, [7, 'om', 'T', 'b', { issue: 'u' }, false, false]);
+    assert.deepEqual(q.calls[0].values, [7, 'om', 'T', 'b', { issue: 'u' }, false, false, null]);
   });
 
   it('refuses a bad card before the database', async () => {
@@ -193,7 +193,8 @@ describe('PUT /api/tasks/:id/claim', () => {
     const q = scriptedQuery([[{ id: 12, status: 'claimed', claimed_by: 7 }]]);
     const r = await request(buildApp(q), 'PUT', '/api/tasks/12/claim', { tool: 'claude-code', session_id: 's1' });
     assert.equal(r.status, 200);
-    assert.match(q.calls[0].text, /status = 'open' OR \(status = 'claimed' AND claimed_by = \$2\)/);
+    // Issue #242: an open card whose not_before has not come is refused by the same statement.
+    assert.match(q.calls[0].text, /\(status = 'open' AND \(not_before IS NULL OR not_before <= NOW\(\)\)\) OR \(status = 'claimed' AND claimed_by = \$2\)/);
     assert.deepEqual(q.calls[0].values, ['12', 7, 'claude-code', 's1']);
   });
 

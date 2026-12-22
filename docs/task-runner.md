@@ -32,6 +32,38 @@ Do not pick a second card.
 
 Run it at a time nobody is editing, so the collision warning (v1.31.2) has nothing to say.
 
+A card whose `too_early` is true is not "the oldest open card": it cannot be claimed until its
+`not_before`, so skip it.
+
+## A card that waits for its time
+
+Some work can only be checked later: the results of a run land at 12/18 11:00. Write the card
+now with `not_before` (a time with its offset, e.g. `2026-12-18T11:00:00+08:00`). It is listed
+with `too_early: true` and nobody can claim it before then.
+
+For such a card, schedule one run of its own, once, at `not_before`, rather than waiting for the
+daily routine. That run takes **that card by its id**, never "the oldest": the oldest open card
+is not the one whose time just came.
+
+```
+Call ownmind_task_claim with id <id>. If it is refused because the card waits until a later
+time, stop: another run is already scheduled for it.
+Read the card body as the whole brief and do the check it describes.
+If it can be checked: call ownmind_task_done with the result and `evidence`, as above.
+If it cannot be checked yet (the run it checks has not finished): call ownmind_task_drop with
+the reason and `retry_at` set to when to look again. If the answer carries
+`needs_owner: true`, stop: the card was deferred too many times and its owner decides now.
+Otherwise schedule this same prompt once more, at the `not_before` the answer returned.
+Call ownmind_log_session with lessons.
+```
+
+- A deferral is recorded on the card: the note, the new `not_before`, and `defer_count`.
+- An `auto` card is deferred at most 3 times. The 4th `retry_at` hands it to its owner instead:
+  `not_before` is cleared, `auto` is turned off so no scheduled run takes it again, and every
+  list marks it `needs_owner` until a person takes it.
+- OwnMind keeps no schedule. Moving the one-shot run after a deferral is the run's own last
+  step, as in the prompt above.
+
 ## What the person does
 
 - Writes small cards, marks the safe ones `auto`.
@@ -43,6 +75,7 @@ Run it at a time nobody is editing, so the collision warning (v1.31.2) has nothi
 ## What OwnMind guarantees
 
 - A claim is exclusive; two routines cannot take the same card.
+- A card is never claimed before its `not_before`; the claim's own statement checks it.
 - A claim older than 24 hours is handed back by the daily job with a note, so a run that died
   does not hold a card forever.
 - `done` closes the card; the server refuses `done` without `evidence`. A card closed by mistake

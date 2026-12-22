@@ -1,0 +1,63 @@
+# A card that waits for its time
+
+Issue #242, part 1 of 2 (the split Vin asked for in
+https://github.com/miou1107/ownmind/issues/242#issuecomment-7941242345).
+
+## Why
+
+Some work is finished today but can only be checked days later: a comparison whose results
+land at 12/18 11:00, three cards whose acceptance waits for the monthly run. Today the person
+remembers it, or sets a one-off reminder in the OS scheduler. A task card cannot say "not
+before 12/18 11:00": the runner recipe in `docs/task-runner.md` takes the oldest `auto` card,
+so a card meant for 12/18 is taken the day it is written.
+
+And when the time comes the check may still not be possible (the upstream run is late). The
+only move today is `ownmind_task_drop`, which hands the card back to the queue at once, so
+the next run takes it again straight away.
+
+## What changes
+
+1. **`not_before` on a card.** `ownmind_task_create` takes an optional time with its offset.
+   Until then the card is listed as usual, marked `too_early`, but a claim is refused, in the
+   same UPDATE that decides every claim, so a card cannot be taken early by a race.
+2. **Defer = drop with `retry_at`.** `ownmind_task_drop` takes an optional `retry_at`: the
+   card goes back to open with `not_before = retry_at`, `defer_count + 1`, and a note on the
+   card. Without `retry_at` drop behaves as before.
+3. **A cap on unattended deferral.** An `auto` card deferred `MAX_DEFERS` (3) times is not
+   deferred a fourth time: it goes back to open with no `not_before` and `auto` turned off,
+   so no unattended run takes it again, and it is marked `needs_owner` in every list until a
+   person takes it. A card that is not `auto` has a person in the loop already and is not
+   capped.
+4. **Lists say it.** Every list carries `not_before`, `defer_count`, `too_early` and
+   `needs_owner`, decided by the database clock. Open cards that can be taken now sort
+   before cards that are still waiting. The session-start Task cards block prints
+   `not before <time>` and `waits for its owner`; the console card shows both.
+5. **The runner recipe** in `docs/task-runner.md` gains "a card that waits for its time":
+   one one-shot scheduled run per card, at `not_before`, that claims that card by id (never
+   "the oldest"), and moves itself when the card is deferred.
+
+## What does not change
+
+- The server runs no model and no scheduler. The runner stays outside OwnMind (v1.31.3's
+  decision, IR-160): the user's own scheduled routine or a self-hosted runner.
+- Nothing tells the AI to write such a card on its own yet. That sentence on
+  `ownmind_task_create` reaches every user in every project, while the trial is DaaS only;
+  it comes with part 2, together with the check that a reply naming a later date was
+  followed by a card (log-only during the trial, per Vin).
+- Part 2 (separate PR): `origin` (conversation id, working folder, machine; owner only) and
+  `result_seen_at`, and the session-start list of results the owner has not seen.
+
+## Decisions taken here (reviewer may change)
+
+- `MAX_DEFERS = 3`, counted per card, cap applies to `auto` cards only.
+- `not_before` and `retry_at` must carry an offset (`Z` or `+08:00`). A time without one
+  would be read in the server's zone, which is UTC in the container, eight hours off for
+  the people who use this today.
+- `retry_at` must be in the future; a past one would defer nothing.
+- A card handed to its owner by the cap keeps `auto = false`; there is no route to turn
+  `auto` back on. Writing a new card is the way back into the unattended queue.
+
+## Migration
+
+`db/037_task_not_before.sql`: two columns, nullable `not_before`, `defer_count` default 0.
+Additive; the auto-runner applies it at start.

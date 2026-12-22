@@ -386,10 +386,16 @@ export function renderSessionContext(data, broadcasts, {
   // conversation. A reminder, declared as such: it lists, it does not claim.
   if (d.tasks && Array.isArray(d.tasks.cards) && d.tasks.cards.length > 0) {
     lines.push('## Task cards (' + d.tasks.project + ')');
+    let anyWaiting = false;
     for (const c of d.tasks.cards) {
       const who = c.status === 'claimed' ? (c.holder === 'you' ? ' — claimed by you' : ' — claimed by ' + (c.holder || 'someone')) : '';
-      lines.push('- #' + c.id + who + ' — ' + (c.title || ''));
+      // Issue #242: a card waiting for its time, or handed to its owner after too many deferrals.
+      let wait = '';
+      if (c.status === 'open' && c.not_before) { wait = ' — not before ' + c.not_before; anyWaiting = true; }
+      else if (c.status === 'open' && c.needs_owner === true) wait = ' — deferred too many times, waits for its owner';
+      lines.push('- #' + c.id + who + wait + ' — ' + (c.title || ''));
     }
+    if (anyWaiting) lines.push('A card marked "not before" cannot be claimed before that time.');
     // v1.33.0: done closes the card — there is no 審過 step any more — so done needs the
     // proof a reviewer would have asked for.
     lines.push('Use ownmind_task_claim before working on one; ownmind_task_done when finished — '

@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { parseRowId } from '../utils/row-id.js';
 import { isAtLeast } from '../middleware/adminAuth.js';
 import {
-  normalizeTaskCreate, normalizeTaskDone, claimNote, reopenNote, CLAIM_TTL_HOURS, TASK_STATUSES,
+  normalizeTaskCreate, normalizeTaskDone, normalizeTaskDefer, claimNote, reopenNote, deferNote, deferLimitNote,
+  CLAIM_TTL_HOURS, TASK_STATUSES, MAX_DEFERS,
 } from '../../shared/task-body.js';
 
 /**
@@ -15,7 +16,8 @@ import {
  *                              ?all=true   admin+: every non-private card, any status
  *   PUT    /:id/claim    take an open card (or move my own claim to this session)
  *   PUT    /:id/done     finish the card I hold — with evidence (v1.33.0)
- *   PUT    /:id/drop     hand back the card I hold, with a reason
+ *   PUT    /:id/drop     hand back the card I hold, with a reason; with retry_at, defer it
+ *                         to that time (issue #242)
  *   PUT    /:id/review   close a done card (kept for older consoles; done is terminal now)
  *   PUT    /:id/reopen   send a done or reviewed card back to open — owner or admin (v1.33.0)
  *
@@ -38,17 +40,32 @@ function visibleWhere(alias, slot) {
   return `(${alias}.is_private = FALSE OR ${alias}.user_id = ${slot} OR ${alias}.claimed_by = ${slot})`;
 }
 
+/**
+ * Issue #242. Both are decided by the database clock, the same clock the claim's UPDATE reads,
+ * so a list never says "can be taken" about a card the claim would refuse.
+ *   too_early   — open, and its not_before has not come
+ *   needs_owner — an `auto` card the cap handed back: open, `auto` off, no not_before, deferred
+ *                 more than MAX_DEFERS times. Only the cap writes that combination.
+ */
+export function tooEarly(a) {
+  return `(${a}.status = 'open' AND ${a}.not_before IS NOT NULL AND ${a}.not_before > NOW())`;
+}
+export function needsOwner(a) {
+  return `(${a}.status = 'open' AND ${a}.auto = FALSE AND ${a}.not_before IS NULL AND ${a}.defer_count > ${Number(MAX_DEFERS)})`;
+}
+const WAIT_COLUMNS = `t.not_before, t.defer_count, ${tooEarly('t')} AS too_early, ${needsOwner('t')} AS needs_owner`;
+
 const CARD_COLUMNS = `
   t.id, t.user_id, t.project, t.title, t.body, t.status, t.is_private, t.auto, t.links,
   t.claimed_by, t.claimed_tool, t.claimed_session, t.claimed_at, t.result, t.evidence, t.done_at,
-  t.reviewed_by, t.reviewed_at, t.created_at, t.updated_at,
+  t.reviewed_by, t.reviewed_at, t.created_at, t.updated_at, ${WAIT_COLUMNS},
   owner.name AS owner_name, holder.name AS holder_name`;
 
 // What a list carries by default: enough to pick a card, never the 4000-character body of
 // fifty of them into the AI's context. `?full=true` (the console) gets CARD_COLUMNS.
 const LIST_COLUMNS = `
   t.id, t.user_id, t.project, t.title, t.status, t.is_private, t.auto, t.links,
-  t.claimed_by, t.claimed_at, t.done_at, t.created_at, t.updated_at,
+  t.claimed_by, t.claimed_at, t.done_at, t.created_at, t.updated_at, ${WAIT_COLUMNS},
   owner.name AS owner_name, holder.name AS holder_name`;
 
 const CARD_JOINS = `
@@ -77,12 +94,12 @@ export function createTasksRouter({ query, auth, logger = console }) {
     try {
       const n = normalizeTaskCreate(req.body);
       if (!n.ok) return res.status(400).json({ error: n.error });
-      const { project, title, body, links, auto, is_private } = n.task;
+      const { project, title, body, links, auto, is_private, not_before } = n.task;
       const r = await query(
-        `INSERT INTO tasks (user_id, project, title, body, links, auto, is_private)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING id, project, title, status, is_private, auto, links, created_at`,
-        [req.user.id, project, title, body, links, auto, is_private],
+        `INSERT INTO tasks (user_id, project, title, body, links, auto, is_private, not_before)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, project, title, status, is_private, auto, links, not_before, created_at`,
+        [req.user.id, project, title, body, links, auto, is_private, not_before],
       );
       res.status(201).json(r.rows[0]);
     } catch (err) {
@@ -123,9 +140,14 @@ export function createTasksRouter({ query, auth, logger = console }) {
       // "Held by me" is decided here, so a client never has to know its own account id. The
       // all branch carries no caller parameter, so it answers FALSE rather than reference $1.
       const heldByMe = req.query.all === 'true' ? 'FALSE' : '(t.claimed_by = $1)';
+      // Issue #242: an open card still waiting for its time sorts after the ones that can be
+      // taken now, so a list cut to five (the session start) shows the workable ones.
       const order = req.query.closed === 'month'
         ? 't.done_at DESC'
-        : `CASE t.status WHEN 'claimed' THEN 0 WHEN 'open' THEN 1 WHEN 'done' THEN 2 ELSE 3 END,
+        : `CASE WHEN t.status = 'claimed' THEN 0
+                   WHEN t.status = 'open' AND (t.not_before IS NULL OR t.not_before <= NOW()) THEN 1
+                   WHEN t.status = 'open' THEN 2
+                   WHEN t.status = 'done' THEN 3 ELSE 4 END,
                    t.created_at ASC`;
       const r = await query(
         `SELECT ${columns}, ${heldByMe} AS held_by_me ${CARD_JOINS} WHERE ${where}
@@ -145,18 +167,25 @@ export function createTasksRouter({ query, auth, logger = console }) {
       const uid = req.user.id;
       const tool = typeof req.body?.tool === 'string' ? req.body.tool.slice(0, 100) : null;
       const session = typeof req.body?.session_id === 'string' ? req.body.session_id.slice(0, 100) : null;
-      // One statement decides: open, or already mine from another session.
+      // One statement decides: open and its time has come (issue #242), or already mine from
+      // another session. A check before the UPDATE would leave a window; this leaves none.
       const r = await query(
         `UPDATE tasks SET status = 'claimed', claimed_by = $2, claimed_tool = $3, claimed_session = $4,
                 claimed_at = NOW(), updated_at = NOW()
           WHERE id = $1 AND ${visibleWhere('tasks', '$2')}
-            AND (status = 'open' OR (status = 'claimed' AND claimed_by = $2))
+            AND ((status = 'open' AND (not_before IS NULL OR not_before <= NOW())) OR (status = 'claimed' AND claimed_by = $2))
           RETURNING id, project, title, status, claimed_by, claimed_at, claimed_session`,
         [req.params.id, uid, tool, session],
       );
       if (r.rows[0]) return res.json(r.rows[0]);
       const row = await findVisible(req.params.id, uid);
       if (!row) return res.status(404).json({ error: 'Task not found' });
+      if (row.status === 'open' && row.too_early === true) {
+        // The time goes into `error` itself, for the same reason as the holder's name below.
+        const at = new Date(row.not_before);
+        const until = Number.isNaN(at.getTime()) ? String(row.not_before) : at.toISOString();
+        return res.status(409).json({ error: `Card #${row.id} waits until ${until}; nobody can take it before then`, not_before: until });
+      }
       if (row.status === 'claimed') {
         // The name and the time go into `error` itself: the MCP client relays that field to
         // the AI and nothing else, so a 409 that only carried them beside it read as a bare
@@ -196,6 +225,10 @@ export function createTasksRouter({ query, auth, logger = console }) {
 
   router.put('/:id/drop', async (req, res) => {
     try {
+      const defer = normalizeTaskDefer(req.body);
+      if (!defer.ok) return res.status(400).json({ error: defer.error });
+      // `await`, so a database error inside lands in this catch rather than escaping it.
+      if (defer.retry_at) return await deferCard(req, res, defer.retry_at);
       const note = claimNote('dropped', { name: req.user.name, reason: req.body?.reason, at: new Date() });
       const r = await query(
         `UPDATE tasks SET status = 'open', body = body || $3, claimed_by = NULL, claimed_tool = NULL,
@@ -213,6 +246,36 @@ export function createTasksRouter({ query, auth, logger = console }) {
       res.status(500).json({ error: 'Failed to drop task' });
     }
   });
+
+  /**
+   * Issue #242: drop with retry_at — "it still cannot be checked; try again then". One UPDATE,
+   * so the cap is decided on the count as it stands: on the right of SET, Postgres reads the
+   * row before this statement, so `defer_count` there is the count before this deferral. An
+   * `auto` card already deferred MAX_DEFERS times is handed to its owner instead of deferred.
+   */
+  async function deferCard(req, res, retryAt) {
+    const at = new Date();
+    const capped = `(auto AND defer_count >= ${Number(MAX_DEFERS)})`;
+    const r = await query(
+      `UPDATE tasks SET status = 'open',
+              not_before = CASE WHEN ${capped} THEN NULL ELSE $3::timestamptz END,
+              auto = CASE WHEN ${capped} THEN FALSE ELSE auto END,
+              body = body || CASE WHEN ${capped} THEN $5 ELSE $4 END,
+              defer_count = defer_count + 1,
+              claimed_by = NULL, claimed_tool = NULL, claimed_session = NULL, claimed_at = NULL, updated_at = NOW()
+        WHERE id = $1 AND status = 'claimed' AND claimed_by = $2
+        RETURNING id, project, title, status, not_before, defer_count, auto, ${needsOwner('tasks')} AS needs_owner`,
+      [
+        req.params.id, req.user.id, retryAt,
+        deferNote({ name: req.user.name, reason: req.body?.reason, at, until: retryAt }),
+        deferLimitNote({ name: req.user.name, reason: req.body?.reason, at }),
+      ],
+    );
+    if (r.rows[0]) return res.json(r.rows[0]);
+    const row = await findVisible(req.params.id, req.user.id);
+    if (!row) return res.status(404).json({ error: 'Task not found' });
+    return res.status(403).json({ error: 'Only the holder of a claimed task can defer it', status: row.status });
+  }
 
   router.put('/:id/review', async (req, res) => {
     try {

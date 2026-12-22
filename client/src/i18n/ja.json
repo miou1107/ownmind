@@ -126,6 +126,8 @@
   "tasks.evidence_label": "AI が実行した検証",
   "tasks.held_by": "{name} が担当中",
   "tasks.owned_by": "{name} が作成",
+  "tasks.not_before": "{time} 以降に着手できます。それまで AI は取れません",
+  "tasks.needs_owner": "AI が何度延期してもまだできません。次の対応はあなたが決めてください",
   "tasks.status.open": "AI の担当待ち",
   "tasks.status.claimed": "進行中",
   "tasks.status.done": "完了",

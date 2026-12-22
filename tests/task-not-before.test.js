@@ -1,0 +1,396 @@
+// Issue #242, part 1 — a card that waits for its time.
+//
+// A card may say "not before 12/18 11:00": it is listed, marked, and cannot be claimed until
+// then, decided in the same UPDATE as every claim. A session that finds the check still
+// impossible drops the card with `retry_at`, which defers it; an `auto` card deferred too many
+// times stops being taken by scheduled runs and waits for its owner.
+//
+// See openspec/changes/v1.33.22-a-card-that-waits-for-its-time/spec.md.
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import http from 'node:http';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  normalizeTaskCreate, normalizeTaskDefer, parseTaskTime, deferNote, deferLimitNote, MAX_DEFERS,
+} from '../shared/task-body.js';
+import { createTasksRouter } from '../src/routes/tasks.js';
+import { renderSessionContext } from '../hooks/lib/render-session-context.js';
+import { fetchProjectTasks } from '../hooks/lib/fetch-project-tasks.js';
+import { taskDeferNotice } from '../mcp/lib/memory-keeping.js';
+import { cardMarker } from '../client/src/pages/Portal/tasks-vm.js';
+
+const repoRoot = join(fileURLToPath(import.meta.url), '..', '..');
+const read = (p) => readFileSync(join(repoRoot, p), 'utf8');
+
+const FUTURE = '2099-12-18T11:00:00+08:00';
+const FUTURE_ISO = new Date(FUTURE).toISOString();
+
+// ── the normaliser ──────────────────────────────────────────────────────────────────────
+
+describe('parseTaskTime — a time with its offset, or nothing', () => {
+  it('reads Z and ±hh:mm, and answers the instant in ISO form', () => {
+    assert.deepEqual(parseTaskTime('2026-12-18T11:00:00+08:00', 'not_before'), { ok: true, value: '2026-12-18T03:00:00.000Z' });
+    assert.deepEqual(parseTaskTime('2026-12-18T03:00Z', 'not_before'), { ok: true, value: '2026-12-18T03:00:00.000Z' });
+  });
+
+  it('answers null for no value', () => {
+    for (const v of [undefined, null, '']) assert.deepEqual(parseTaskTime(v, 'not_before'), { ok: true, value: null });
+  });
+
+  it('refuses a time without an offset — the server would read it as UTC — and anything else', () => {
+    for (const v of ['2026-12-18T11:00', '2026-12-18', '12/18 11:00', 'tomorrow', 42, '2026-13-40T11:00:00+08:00']) {
+      const r = parseTaskTime(v, 'not_before');
+      assert.equal(r.ok, false, String(v));
+      assert.match(r.error, /^not_before must be a time with its offset, e\.g\. 2026-12-18T11:00:00\+08:00$/);
+    }
+  });
+});
+
+describe('normalizeTaskCreate — not_before', () => {
+  it('keeps not_before as an instant, null when absent', () => {
+    assert.equal(normalizeTaskCreate({ project: 'p', title: 't', not_before: FUTURE }).task.not_before, FUTURE_ISO);
+    assert.equal(normalizeTaskCreate({ project: 'p', title: 't' }).task.not_before, null);
+  });
+
+  it('refuses a card whose not_before has no offset', () => {
+    const r = normalizeTaskCreate({ project: 'p', title: 't', not_before: '2026-12-18T11:00' });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /not_before must be a time with its offset/);
+  });
+});
+
+describe('normalizeTaskDefer — retry_at', () => {
+  const now = new Date('2026-12-18T03:00:00Z');
+
+  it('no retry_at is a plain drop', () => {
+    assert.deepEqual(normalizeTaskDefer({ reason: 'x' }, now), { ok: true, retry_at: null });
+  });
+
+  it('a future retry_at defers to that instant', () => {
+    assert.deepEqual(normalizeTaskDefer({ retry_at: '2026-12-19T11:00:00+08:00' }, now), { ok: true, retry_at: '2026-12-19T03:00:00.000Z' });
+  });
+
+  it('refuses a retry_at that is not later than now, or has no offset', () => {
+    const past = normalizeTaskDefer({ retry_at: '2026-12-18T11:00:00+08:00' }, now);
+    assert.equal(past.ok, false);
+    assert.equal(past.error, 'retry_at must be later than now');
+    const bare = normalizeTaskDefer({ retry_at: '2026-12-19T11:00' }, now);
+    assert.equal(bare.ok, false);
+    assert.match(bare.error, /^retry_at must be a time with its offset/);
+  });
+});
+
+describe('the notes a deferral appends to the card', () => {
+  const at = new Date('2026-12-18T03:00:00Z');
+  it('names who, until when and why', () => {
+    assert.equal(deferNote({ name: 'Eric', reason: 'IG run not in yet', at, until: '2026-12-19T03:00:00.000Z' }),
+      '\n\n[deferred 2026-12-18T03:00:00.000Z by Eric until 2026-12-19T03:00:00.000Z] IG run not in yet');
+  });
+  it('the cap says it waits for its owner and no scheduled run takes it', () => {
+    const n = deferLimitNote({ name: 'Eric', reason: 'still late', at });
+    assert.match(n, /^\n\n\[deferred 2026-12-18T03:00:00\.000Z by Eric\] still late — /);
+    assert.match(n, new RegExp(`deferred ${MAX_DEFERS} times already`));
+    assert.match(n, /owner decides/);
+  });
+});
+
+// ── the router ──────────────────────────────────────────────────────────────────────────
+
+function authAs(user) { return (req, res, next) => { req.user = user; next(); }; }
+const ERIC = { id: 2, name: 'Eric', role: 'user' };
+
+function scriptedQuery(answers) {
+  const calls = [];
+  const fn = async (text, values) => {
+    calls.push({ text, values });
+    const next = answers.shift();
+    if (next instanceof Error) throw next;
+    return { rows: next || [] };
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+function buildApp(query, user = ERIC) {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/tasks', createTasksRouter({ query, auth: authAs(user), logger: { error() {} } }));
+  return app;
+}
+
+function request(app, method, path, body) {
+  return new Promise((resolve, reject) => {
+    const server = app.listen(0, () => {
+      const port = server.address().port;
+      const payload = body === undefined ? null : JSON.stringify(body);
+      const req = http.request({ host: '127.0.0.1', port, method, path,
+        headers: payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {} },
+      (r) => {
+        let data = '';
+        r.on('data', (c) => { data += c; });
+        r.on('end', () => { server.close(); try { resolve({ status: r.statusCode, body: JSON.parse(data) }); } catch { resolve({ status: r.statusCode, body: data }); } });
+      });
+      req.on('error', reject);
+      if (payload) req.write(payload);
+      req.end();
+    });
+  });
+}
+
+const OPEN = { id: 12, user_id: 2, project: 'daas', title: 'T', body: '', status: 'open', is_private: false, auto: true, claimed_by: null, holder_name: null };
+
+describe('POST /api/tasks — not_before is stored', () => {
+  it('inserts the instant', async () => {
+    const q = scriptedQuery([[{ id: 12, status: 'open', not_before: FUTURE_ISO }]]);
+    const r = await request(buildApp(q), 'POST', '/api/tasks', { project: 'daas', title: 'T', not_before: FUTURE });
+    assert.equal(r.status, 201);
+    assert.match(q.calls[0].text, /INSERT INTO tasks \(user_id, project, title, body, links, auto, is_private, not_before\)/);
+    assert.equal(q.calls[0].values[7], FUTURE_ISO);
+    assert.match(q.calls[0].text, /RETURNING[^;]*not_before/);
+  });
+
+  it('refuses a time without an offset before the database', async () => {
+    const q = scriptedQuery([]);
+    const r = await request(buildApp(q), 'POST', '/api/tasks', { project: 'daas', title: 'T', not_before: '2026-12-18T11:00' });
+    assert.equal(r.status, 400);
+    assert.equal(q.calls.length, 0);
+  });
+});
+
+describe('PUT /api/tasks/:id/claim — not before its time', () => {
+  it('the UPDATE that decides every claim also refuses an open card whose time has not come', async () => {
+    const q = scriptedQuery([[{ id: 12, status: 'claimed' }]]);
+    await request(buildApp(q), 'PUT', '/api/tasks/12/claim', { tool: 'claude-code', session_id: 's1' });
+    assert.match(q.calls[0].text, /\(status = 'open' AND \(not_before IS NULL OR not_before <= NOW\(\)\)\) OR \(status = 'claimed' AND claimed_by = \$2\)/);
+  });
+
+  it('answers 409 naming the card and the time, in `error` itself', async () => {
+    const q = scriptedQuery([[], [{ ...OPEN, not_before: FUTURE_ISO, too_early: true }]]);
+    const r = await request(buildApp(q), 'PUT', '/api/tasks/12/claim', {});
+    assert.equal(r.status, 409);
+    assert.equal(r.body.error, `Card #12 waits until ${FUTURE_ISO}; nobody can take it before then`);
+    assert.equal(r.body.not_before, FUTURE_ISO);
+  });
+});
+
+describe('GET /api/tasks — every list says whether a card waits', () => {
+  for (const path of ['/api/tasks?project=daas', '/api/tasks?mine=true', '/api/tasks?project=daas&full=true', '/api/tasks?mine=true&full=true&closed=month']) {
+    it(`${path} carries not_before, defer_count, too_early and needs_owner`, async () => {
+      const q = scriptedQuery([[]]);
+      await request(buildApp(q), 'GET', path);
+      const sql = q.calls[0].text;
+      assert.match(sql, /t\.not_before/);
+      assert.match(sql, /t\.defer_count/);
+      assert.match(sql, /\(t\.status = 'open' AND t\.not_before IS NOT NULL AND t\.not_before > NOW\(\)\) AS too_early/);
+      assert.match(sql, new RegExp(`\\(t\\.status = 'open' AND t\\.auto = FALSE AND t\\.not_before IS NULL AND t\\.defer_count > ${MAX_DEFERS}\\) AS needs_owner`));
+    });
+  }
+
+  it('cards that can be taken now come before cards still waiting', async () => {
+    const q = scriptedQuery([[]]);
+    await request(buildApp(q), 'GET', '/api/tasks?project=daas');
+    assert.match(q.calls[0].text, /WHEN t\.status = 'claimed' THEN 0\s+WHEN t\.status = 'open' AND \(t\.not_before IS NULL OR t\.not_before <= NOW\(\)\) THEN 1\s+WHEN t\.status = 'open' THEN 2/);
+  });
+});
+
+describe('PUT /api/tasks/:id/drop with retry_at — defer', () => {
+  it('one UPDATE: open again, not_before = retry_at, one more deferral, the note; holder only', async () => {
+    const q = scriptedQuery([[{ id: 12, status: 'open', not_before: FUTURE_ISO, defer_count: 1, auto: true, needs_owner: false }]]);
+    const r = await request(buildApp(q), 'PUT', '/api/tasks/12/drop', { reason: 'IG run not in yet', retry_at: FUTURE });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.not_before, FUTURE_ISO);
+    const { text, values } = q.calls[0];
+    assert.match(text, /status = 'open'/);
+    assert.match(text, /defer_count = defer_count \+ 1/);
+    assert.match(text, /WHERE id = \$1 AND status = 'claimed' AND claimed_by = \$2/);
+    assert.match(text, /claimed_by = NULL, claimed_tool = NULL, claimed_session = NULL, claimed_at = NULL/);
+    assert.deepEqual(values.slice(0, 3), ['12', 2, FUTURE_ISO]);
+    assert.match(values[3], new RegExp(`by Eric until ${FUTURE_ISO.replace(/\./g, '\\.')}\\] IG run not in yet$`));
+    assert.match(text, /RETURNING[^;]*needs_owner/);
+  });
+
+  it('an auto card already deferred MAX_DEFERS times is handed to its owner in the same UPDATE', async () => {
+    const q = scriptedQuery([[{ id: 12, status: 'open', not_before: null, defer_count: MAX_DEFERS + 1, auto: false, needs_owner: true }]]);
+    const r = await request(buildApp(q), 'PUT', '/api/tasks/12/drop', { reason: 'still late', retry_at: FUTURE });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.needs_owner, true);
+    const { text, values } = q.calls[0];
+    // Old values on the right of SET: the cap is decided on the count before this deferral.
+    const capped = `\\(auto AND defer_count >= ${MAX_DEFERS}\\)`;
+    assert.match(text, new RegExp(`not_before = CASE WHEN ${capped} THEN NULL ELSE \\$3::timestamptz END`));
+    assert.match(text, new RegExp(`auto = CASE WHEN ${capped} THEN FALSE ELSE auto END`));
+    assert.match(text, new RegExp(`body = body \\|\\| CASE WHEN ${capped} THEN \\$5 ELSE \\$4 END`));
+    assert.match(values[4], /owner decides/);
+  });
+
+  it('a bad retry_at is refused before the database', async () => {
+    for (const retry_at of ['2026-12-19T11:00', '2000-01-01T00:00:00Z']) {
+      const q = scriptedQuery([]);
+      const r = await request(buildApp(q), 'PUT', '/api/tasks/12/drop', { reason: 'x', retry_at });
+      assert.equal(r.status, 400, retry_at);
+      assert.equal(q.calls.length, 0);
+    }
+  });
+
+  it('a plain drop leaves not_before and defer_count alone', async () => {
+    const q = scriptedQuery([[{ id: 12, status: 'open' }]]);
+    await request(buildApp(q), 'PUT', '/api/tasks/12/drop', { reason: 'out of time' });
+    assert.ok(!/not_before|defer_count/.test(q.calls[0].text.split('RETURNING')[0]), q.calls[0].text);
+  });
+
+  it('a card held by someone else is 403, as before', async () => {
+    const q = scriptedQuery([[], [{ ...OPEN, status: 'claimed', claimed_by: 7, holder_name: 'Vin' }]]);
+    const r = await request(buildApp(q), 'PUT', '/api/tasks/12/drop', { reason: 'x', retry_at: FUTURE });
+    assert.equal(r.status, 403);
+  });
+
+  it('every statement references exactly the parameters it is given', async () => {
+    const q = scriptedQuery(Array.from({ length: 6 }, () => [{ ...OPEN }]));
+    const app = buildApp(q);
+    await request(app, 'POST', '/api/tasks', { project: 'daas', title: 't', not_before: FUTURE });
+    await request(app, 'PUT', '/api/tasks/12/drop', { reason: 'r', retry_at: FUTURE });
+    await request(app, 'GET', '/api/tasks?project=daas');
+    for (const { text, values } of q.calls) {
+      const used = new Set((text.match(/\$(\d+)/g) || []).map((m) => Number(m.slice(1))));
+      const max = used.size ? Math.max(...used) : 0;
+      assert.equal(max, values.length, text);
+      for (let i = 1; i <= max; i += 1) assert.ok(used.has(i), `$${i} unused:\n${text}`);
+    }
+  });
+});
+
+// ── the migration and init ──────────────────────────────────────────────────────────────
+
+describe('db/037 and init', () => {
+  it('adds the two columns, additively', () => {
+    const sql = read('db/037_task_not_before.sql');
+    assert.match(sql, /ADD COLUMN IF NOT EXISTS not_before\s+TIMESTAMPTZ/);
+    assert.match(sql, /ADD COLUMN IF NOT EXISTS defer_count\s+INT NOT NULL DEFAULT 0/);
+  });
+
+  it('init\'s project cards carry the two markers too', () => {
+    const src = read('src/routes/memory.js');
+    const lookup = src.slice(src.indexOf('let tasksForProject'), src.indexOf('init tasks lookup failed'));
+    assert.match(lookup, /AS too_early/);
+    assert.match(lookup, /AS needs_owner/);
+    assert.match(lookup, /not_before: t\.not_before/);
+  });
+});
+
+// ── the MCP side ────────────────────────────────────────────────────────────────────────
+
+describe('the MCP side', () => {
+  const src = read('mcp/index.js');
+  const tool = (name) => src.slice(src.indexOf(`name: "${name}"`), src.indexOf('name: "', src.indexOf(`name: "${name}"`) + 10));
+
+  it('create takes not_before with its offset; claim and list say what it does', () => {
+    assert.match(tool('ownmind_task_create'), /not_before: \{ type: "string"/);
+    assert.match(tool('ownmind_task_create'), /\+08:00/);
+    assert.match(tool('ownmind_task_claim'), /not_before/);
+    assert.match(tool('ownmind_task_list'), /too_early/);
+  });
+
+  it('drop takes retry_at and the handler sends it, and relays the notice', () => {
+    assert.match(tool('ownmind_task_drop'), /retry_at: \{ type: "string"/);
+    // The cap is written into the description as a number; it must be the one the server uses.
+    assert.match(tool('ownmind_task_drop'), new RegExp(`deferred ${MAX_DEFERS} times is not deferred a ${MAX_DEFERS + 1}th time`));
+    const handler = src.slice(src.indexOf('case "ownmind_task_drop"'), src.indexOf('case "ownmind_bug_report_status"'));
+    assert.match(handler, /retry_at: args\.retry_at/);
+    assert.match(handler, /taskDeferNotice\(/);
+  });
+
+  it('nothing yet tells the AI to write such a card unasked — the trial is DaaS only (part 2)', () => {
+    assert.doesNotMatch(tool('ownmind_task_create'), /without being asked|on your own/i);
+  });
+});
+
+describe('taskDeferNotice — what the person is told', () => {
+  const local = (iso) => {
+    const d = new Date(iso);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
+
+  it('a deferral: until when, in local time, and which deferral it was', () => {
+    const n = taskDeferNotice({ id: 12, not_before: FUTURE_ISO, defer_count: 2, needs_owner: false });
+    assert.equal(n, `OwnMind 已經把卡片 #12 延到 ${local(FUTURE_ISO)} 以後，這之前 AI 領不到這張卡（第 2 次延後），你不用做什麼`);
+  });
+
+  it('the cap: no scheduled run takes it, its owner decides', () => {
+    const n = taskDeferNotice({ id: 12, not_before: null, defer_count: MAX_DEFERS + 1, needs_owner: true });
+    assert.equal(n, '卡片 #12 延後太多次還是做不了，OwnMind 不再讓排程自動接手，改等開卡的人決定下一步');
+  });
+
+  it('a plain drop has nothing to add', () => {
+    assert.equal(taskDeferNotice({ id: 12, status: 'open' }), null);
+    assert.equal(taskDeferNotice(null), null);
+  });
+});
+
+// ── session start and the console ───────────────────────────────────────────────────────
+
+describe('the session-start Task cards block', () => {
+  const base = { server_version: '1.33.22', profile: null, iron_rules_digest: null, principles: [] };
+
+  it('fetchProjectTasks keeps the markers, only when they apply', async () => {
+    const rows = [
+      { id: 1, title: 'a', status: 'open', too_early: false, needs_owner: false, not_before: '2026-01-01T00:00:00.000Z' },
+      { id: 2, title: 'b', status: 'open', too_early: true, needs_owner: false, not_before: FUTURE_ISO },
+      { id: 3, title: 'c', status: 'open', too_early: false, needs_owner: true, not_before: null },
+    ];
+    const r = await fetchProjectTasks({ apiUrl: 'http://api', apiKey: 'k', project: 'daas',
+      fetchJson: async () => ({ status: 200, body: JSON.stringify(rows) }) });
+    assert.deepEqual(r.cards[0], { id: 1, title: 'a', status: 'open', holder: null });
+    assert.deepEqual(r.cards[1], { id: 2, title: 'b', status: 'open', holder: null, not_before: FUTURE_ISO });
+    assert.deepEqual(r.cards[2], { id: 3, title: 'c', status: 'open', holder: null, needs_owner: true });
+  });
+
+  it('prints them, and says a waiting card cannot be claimed yet', () => {
+    const out = renderSessionContext({ ...base, tasks: { project: 'daas', cards: [
+      { id: 2, title: 'check IG', status: 'open', holder: null, not_before: FUTURE_ISO },
+      { id: 3, title: 'check FB', status: 'open', holder: null, needs_owner: true },
+    ] } });
+    assert.match(out, new RegExp(`- #2 — not before ${FUTURE_ISO.replace(/\./g, '\\.')} — check IG`));
+    assert.match(out, /- #3 — deferred too many times, waits for its owner — check FB/);
+    assert.match(out, /cannot be claimed before that time/);
+  });
+
+  it('says nothing about waiting when no card waits', () => {
+    const out = renderSessionContext({ ...base, tasks: { project: 'daas', cards: [{ id: 1, title: 'x', status: 'open', holder: null }] } });
+    assert.doesNotMatch(out, /cannot be claimed before that time/);
+  });
+});
+
+describe('the console card', () => {
+  it('cardMarker: a waiting card, a card that waits for its owner, or nothing', () => {
+    assert.deepEqual(cardMarker({ status: 'open', too_early: true, not_before: FUTURE_ISO }), { key: 'tasks.not_before', time: FUTURE_ISO });
+    assert.deepEqual(cardMarker({ status: 'open', needs_owner: true }), { key: 'tasks.needs_owner' });
+    assert.equal(cardMarker({ status: 'open', too_early: false, not_before: FUTURE_ISO }), null);
+    assert.equal(cardMarker({ status: 'claimed' }), null);
+    assert.equal(cardMarker(null), null);
+  });
+
+  it('TaskCard renders it, and the three languages have both sentences', () => {
+    const jsx = read('client/src/pages/Portal/TasksPage.jsx');
+    assert.match(jsx, /cardMarker\(card\)/);
+    for (const lang of ['zh', 'en', 'ja']) {
+      const dict = JSON.parse(read(`client/src/i18n/${lang}.json`));
+      assert.ok(dict['tasks.not_before']?.includes('{time}'), `${lang} tasks.not_before`);
+      assert.ok(dict['tasks.needs_owner'], `${lang} tasks.needs_owner`);
+    }
+  });
+});
+
+describe('docs/task-runner.md — a card that waits for its time', () => {
+  it('claims that card by id, defers with retry_at, and moves its own run', () => {
+    const doc = read('docs/task-runner.md');
+    assert.match(doc, /## A card that waits for its time/);
+    assert.match(doc, /ownmind_task_claim with id/);
+    assert.match(doc, /retry_at/);
+    assert.match(doc, /needs_owner/);
+  });
+});

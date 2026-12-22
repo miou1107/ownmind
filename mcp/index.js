@@ -16,7 +16,7 @@ import { logEvent } from "./ownmind-log.js";
 import { composeToolResponse } from "./lib/compose-tool-response.js";
 import { isNetworkError, readMemoryCache, readHookInitPayload, writeMemoryCache, localSearch, findCachedMemory, enqueueOperation, readQueue, replayQueue, formatCacheAge } from './offline.js';
 import { runMemorySearch } from './lib/memory-search.js';
-import { runKeepingAction, saveNotice, assertEvidence, taskDoneNotice } from './lib/memory-keeping.js';
+import { runKeepingAction, saveNotice, assertEvidence, taskDoneNotice, taskDeferNotice } from './lib/memory-keeping.js';
 import { appendCompliance, readComplianceEvents } from '../shared/compliance.js';
 import { RULE_FULL_LAYER_SYNC, getEventDisplayName } from '../shared/lint-event-types.js';
 import { shouldRetryForSyncToken, applyNewToken } from './lib/sync-token-retry.js';
@@ -890,13 +890,14 @@ const TOOLS = [
         links: { type: "object", description: "(optional) name → URL, e.g. { issue: 'https://...' }", additionalProperties: { type: "string" } },
         auto: { type: "boolean", description: "(optional) true when a scheduled session may pick it up with nobody watching" },
         private: { type: "boolean", description: "(optional) true to hide the card from other members" },
+        not_before: { type: "string", description: "(optional) The earliest time the card may be worked, when the work can only be done or checked from then on: ISO 8601 with the person's offset, e.g. 2026-12-18T11:00:00+08:00 (a time without an offset is refused). The card is listed before then but nobody can claim it" },
       },
       required: ["project", "title"],
     },
   },
   {
     name: "ownmind_task_list",
-    description: "Open and claimed task cards. Pass project to see a project's queue, or mine=true for the cards this person owns or holds. Call this when the person says 'continue #N', 'what is queued', or 'pick a card'.",
+    description: "Open and claimed task cards. Pass project to see a project's queue, or mine=true for the cards this person owns or holds. Call this when the person says 'continue #N', 'what is queued', or 'pick a card'. A card with too_early=true waits until its not_before and cannot be claimed yet; one with needs_owner=true was deferred too many times and waits for its owner to decide.",
     inputSchema: {
       type: "object",
       properties: {
@@ -907,7 +908,7 @@ const TOOLS = [
   },
   {
     name: "ownmind_task_claim",
-    description: "Take a task card for this session. Refused when someone else holds it. A card held by this person from another conversation moves to this one. A claim older than 24 hours is handed back by the server.",
+    description: "Take a task card for this session. Refused when someone else holds it, and refused before the card's not_before (the error says until when). A card held by this person from another conversation moves to this one. A claim older than 24 hours is handed back by the server.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "number", description: "Card id" } },
@@ -930,12 +931,13 @@ const TOOLS = [
   },
   {
     name: "ownmind_task_drop",
-    description: "Hand back the card this session holds, with the reason it could not be finished (a question for the owner, a card too big, out of time). The reason is appended to the card.",
+    description: "Hand back the card this session holds, with the reason it could not be finished (a question for the owner, a card too big, out of time). The reason is appended to the card. When the work cannot be done or checked yet but will be later (the run it checks has not finished), pass retry_at: the card waits until then and nobody can claim it before. An unattended (auto) card deferred 3 times is not deferred a 4th time: it waits for its owner instead, and no scheduled run takes it again. Relay the returned notice.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "number", description: "Card id" },
         reason: { type: "string", description: "Why it is handed back" },
+        retry_at: { type: "string", description: "(optional) When to try again: ISO 8601 with the person's offset, e.g. 2026-12-19T11:00:00+08:00, later than now. Defers the card to that time" },
       },
       required: ["id", "reason"],
     },
@@ -1652,10 +1654,12 @@ async function handleTool(name, args) {
 
     case "ownmind_task_drop": {
       const data = await callApi("PUT", `/api/tasks/${encodeURIComponent(String(args.id))}/drop`, {
-        reason: args.reason, sync_token: currentSyncToken,
+        reason: args.reason, retry_at: args.retry_at, sync_token: currentSyncToken,
       });
-      logEvent('task_drop', { id: args.id });
-      return data;
+      logEvent('task_drop', { id: args.id, deferred: Boolean(args.retry_at) });
+      // Issue #242: a deferral says until when, or that the card now waits for its owner.
+      const notice = taskDeferNotice(data);
+      return notice ? { ...data, notice } : data;
     }
 
     case "ownmind_bug_report_status": {

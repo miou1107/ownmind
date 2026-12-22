@@ -149,3 +149,27 @@ export function assertEvidence(evidence) {
 export function taskDoneNotice(id) {
   return `已結案卡片 #${id}，${UNDO}`;
 }
+
+/** An instant as `YYYY-MM-DD HH:mm` on this machine's clock — the person's own time zone. */
+function localTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/**
+ * Issue #242: what the person is told after ownmind_task_drop with retry_at. The card waits
+ * until then, or — an `auto` card deferred too many times — no scheduled run takes it again
+ * and its owner decides. `null` for a plain drop.
+ */
+export function taskDeferNotice(data) {
+  if (!data || typeof data !== 'object') return null;
+  if (data.needs_owner === true) {
+    return `卡片 #${data.id} 延後太多次還是做不了，OwnMind 不再讓排程自動接手，改等開卡的人決定下一步`;
+  }
+  if (data.not_before) {
+    return `OwnMind 已經把卡片 #${data.id} 延到 ${localTime(data.not_before)} 以後，這之前 AI 領不到這張卡（第 ${data.defer_count} 次延後），你不用做什麼`;
+  }
+  return null;
+}
