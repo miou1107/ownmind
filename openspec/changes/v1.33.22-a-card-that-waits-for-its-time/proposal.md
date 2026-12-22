@@ -26,8 +26,9 @@ the next run takes it again straight away.
 3. **A cap on unattended deferral.** An `auto` card deferred `MAX_DEFERS` (3) times is not
    deferred a fourth time: it goes back to open with no `not_before` and `auto` turned off,
    so no unattended run takes it again, and it is marked `needs_owner` in every list until a
-   person takes it. A card that is not `auto` has a person in the loop already and is not
-   capped.
+   person takes it (the claim clears the mark). A card that is not `auto` has a person in the
+   loop already and is not capped, which is why the runner recipe works `auto` cards only:
+   the claim answer carries `auto`, and the run hands any other card back.
 4. **Lists say it.** Every list carries `not_before`, `defer_count`, `too_early` and
    `needs_owner`, decided by the database clock. Open cards that can be taken now sort
    before cards that are still waiting. The session-start Task cards block prints
@@ -52,7 +53,10 @@ the next run takes it again straight away.
 - `MAX_DEFERS = 3`, counted per card, cap applies to `auto` cards only.
 - `not_before` and `retry_at` must carry an offset (`Z` or `+08:00`). A time without one
   would be read in the server's zone, which is UTC in the container, eight hours off for
-  the people who use this today.
+  the people who use this today. The date and clock must exist as written: `Date.parse`
+  would roll 02-30 into March.
+- The session-start block prints the time on the person's clock with its offset, so the AI
+  does not relay a UTC hour as a local one.
 - `retry_at` must be in the future; a past one would defer nothing.
 - A card handed to its owner by the cap keeps `auto = false`; there is no route to turn
   `auto` back on. Writing a new card is the way back into the unattended queue.

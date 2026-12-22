@@ -38,7 +38,7 @@ export function TaskCard({ card, t, locale, busy, onReopen, canReopen: allowed }
           </p>
           {marker ? (
             <p className="mt-1 text-xs text-amber-700">
-              {t(marker.key, marker.time ? { time: fmtDate(marker.time, locale) } : undefined)}
+              {t(marker.key, marker.time ? { time: fmtDate(marker.time, locale) } : { count: marker.count })}
             </p>
           ) : null}
         </div>

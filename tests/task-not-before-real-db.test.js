@@ -1,0 +1,170 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import http from 'node:http';
+import express from 'express';
+import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { startRealDb } from './helpers/real-db.js';
+import { MAX_DEFERS } from '../shared/task-body.js';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/**
+ * Issue #242, part 1, against a real Postgres.
+ *
+ * What a card that waits for its time does is decided by SQL: the claim's own UPDATE refuses an
+ * early card, `too_early` and `needs_owner` are computed by the database clock, and the cap is
+ * decided on the count as it stood before this deferral (old values on the right of SET) while
+ * RETURNING reads the new row. A scripted query agrees with whatever the statement says, so
+ * none of that is proved anywhere else. Skipped, loudly, when docker is not available.
+ */
+test('task cards that wait for their time, against a real database', async (t) => {
+  const db = await startRealDb();
+  if (!db) {
+    t.skip('docker is not available on this machine, so the not_before / defer SQL was NOT exercised');
+    return;
+  }
+
+  let pool;
+  let server;
+  try {
+    const skipped = db.applyMigrations(path.join(repoRoot, 'db'));
+    assert.equal(skipped.some((s) => /^0(01|30|34|37)_/.test(s)), false, `migrations failed to apply: ${skipped.join('; ')}`);
+    // 037 is re-run by every start of the server; a second run must be a no-op.
+    db.psql(readFileSync(path.join(repoRoot, 'db', '037_task_not_before.sql'), 'utf8'));
+
+    process.env.DB_HOST = '127.0.0.1';
+    process.env.DB_PORT = String(db.port);
+    process.env.DB_NAME = 'ownmind';
+    process.env.DB_USER = 'ownmind';
+    process.env.DB_PASSWORD = 'test';
+
+    const dbModule = await import('../src/utils/db.js');
+    const { query } = dbModule;
+    pool = dbModule.default ?? null;
+    const { createTasksRouter, tooEarly, needsOwner } = await import('../src/routes/tasks.js');
+
+    db.psql(`INSERT INTO users (id, email, name, api_key, role) VALUES
+      (1, 'eric@example.com', 'Eric', 'key-1', 'user'), (2, 'vin@example.com', 'Vin', 'key-2', 'admin');`);
+
+    const ERIC = { id: 1, name: 'Eric', role: 'user' };
+    const app = express();
+    app.use(express.json());
+    app.use('/api/tasks', createTasksRouter({ query, auth: (req, _res, next) => { req.user = ERIC; next(); }, logger: { error() {} } }));
+    server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+    const port = server.address().port;
+    const call = (method, p, body) => new Promise((resolve, reject) => {
+      const payload = body === undefined ? null : JSON.stringify(body);
+      const req = http.request({ host: '127.0.0.1', port, method, path: p,
+        headers: payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {} }, (r) => {
+        let d = '';
+        r.on('data', (c) => { d += c; });
+        r.on('end', () => resolve({ status: r.statusCode, body: JSON.parse(d) }));
+      });
+      req.on('error', reject);
+      if (payload) req.write(payload);
+      req.end();
+    });
+    // A time `ms` from now, written the way a person in Taipei would give it.
+    const taipei = (ms) => new Date(Date.now() + ms + 8 * 3600e3).toISOString().replace(/\.\d+Z$/, '+08:00');
+    const timeCome = () => query("UPDATE tasks SET not_before = NOW() - INTERVAL '1 minute' WHERE not_before IS NOT NULL");
+    const row = async (id) => (await query('SELECT * FROM tasks WHERE id = $1', [id])).rows[0];
+    const listed = async (id) => (await call('GET', '/api/tasks?project=daas')).body.find((r) => r.id === id);
+
+    // Create: the instant is stored, and a time without an offset is refused.
+    const nb = taipei(3600e3);
+    const created = await call('POST', '/api/tasks', { project: 'daas', title: 'check IG', auto: true, not_before: nb });
+    assert.equal(created.status, 201);
+    assert.equal(new Date(created.body.not_before).getTime(), new Date(nb).getTime());
+    const A = created.body.id;
+    const ready = await call('POST', '/api/tasks', { project: 'daas', title: 'ready card' });
+    assert.equal((await call('POST', '/api/tasks', { project: 'daas', title: 'x', not_before: '2026-12-18T11:00' })).status, 400);
+
+    // List: marked, and after the card that can be taken although created first.
+    let list = (await call('GET', '/api/tasks?project=daas')).body;
+    assert.deepEqual(list.map((r) => r.id), [ready.body.id, A]);
+    assert.equal(list[1].too_early, true);
+    assert.equal(list[1].needs_owner, false);
+    assert.equal(list[1].defer_count, 0);
+
+    // Claim before its time: 409 naming the time, and the card is still open.
+    const early = await call('PUT', `/api/tasks/${A}/claim`, {});
+    assert.equal(early.status, 409);
+    assert.match(early.body.error, /^Card #\d+ waits until \d{4}-\d{2}-\d{2}T[\d:.]+Z; nobody can take it before then$/);
+    assert.equal((await row(A)).status, 'open');
+
+    // Time comes: claimed, and the answer says the card is auto. Deferred MAX_DEFERS times.
+    for (let i = 1; i <= MAX_DEFERS; i += 1) {
+      await timeCome();
+      const c = await call('PUT', `/api/tasks/${A}/claim`, { session_id: `s${i}` });
+      assert.equal(c.status, 200, `claim ${i}`);
+      assert.equal(c.body.auto, true);
+      const retry = taipei(2 * 3600e3);
+      const d = await call('PUT', `/api/tasks/${A}/drop`, { reason: `not in yet ${i}`, retry_at: retry });
+      assert.equal(d.status, 200);
+      assert.equal(d.body.status, 'open');
+      assert.equal(new Date(d.body.not_before).getTime(), new Date(retry).getTime());
+      assert.equal(d.body.defer_count, i);
+      assert.equal(d.body.needs_owner, false);
+      assert.equal(d.body.auto, true);
+    }
+    assert.equal((await listed(A)).too_early, true);
+
+    // One more: an auto card already deferred MAX_DEFERS times goes to its owner, uncounted.
+    await timeCome();
+    await call('PUT', `/api/tasks/${A}/claim`, {});
+    const capped = await call('PUT', `/api/tasks/${A}/drop`, { reason: 'still late', retry_at: taipei(2 * 3600e3) });
+    assert.equal(capped.status, 200);
+    assert.equal(capped.body.not_before, null);
+    assert.equal(capped.body.auto, false);
+    assert.equal(capped.body.defer_count, MAX_DEFERS);
+    assert.equal(capped.body.needs_owner, true);
+    const body = (await row(A)).body;
+    assert.equal((body.match(/\[deferred [^\]]* until [^\]]*\]/g) || []).length, MAX_DEFERS);
+    assert.match(body, new RegExp(`deferred ${MAX_DEFERS} times already; no scheduled run takes it now`));
+    assert.equal((await listed(A)).needs_owner, true);
+    assert.equal((await listed(A)).too_early, false);
+
+    // A person takes it: the marker goes, and the card is not auto, so a person's deferral is
+    // not capped — and a plain drop afterwards does not bring the marker back.
+    const taken = await call('PUT', `/api/tasks/${A}/claim`, {});
+    assert.equal(taken.status, 200);
+    assert.equal(taken.body.auto, false);
+    assert.equal((await row(A)).defer_count, 0);
+    const personal = await call('PUT', `/api/tasks/${A}/drop`, { reason: 'I will look tomorrow', retry_at: taipei(24 * 3600e3) });
+    assert.notEqual(personal.body.not_before, null);
+    assert.equal(personal.body.defer_count, 1);
+    assert.equal(personal.body.needs_owner, false);
+    await timeCome();
+    await call('PUT', `/api/tasks/${A}/claim`, {});
+    const before = await row(A);
+    const plain = await call('PUT', `/api/tasks/${A}/drop`, { reason: 'out of time' });
+    assert.equal(plain.status, 200);
+    const after = await row(A);
+    assert.equal(after.status, 'open');
+    assert.equal(after.defer_count, before.defer_count);
+    assert.equal(String(after.not_before), String(before.not_before));
+    assert.equal((await listed(A)).needs_owner, false);
+
+    // A retry_at in the past is refused and the card stays with its holder.
+    await call('PUT', `/api/tasks/${A}/claim`, {});
+    assert.equal((await call('PUT', `/api/tasks/${A}/drop`, { reason: 'x', retry_at: '2000-01-01T00:00:00Z' })).status, 400);
+    assert.equal((await row(A)).status, 'claimed');
+
+    // The init lookup, as written in src/routes/memory.js, runs and puts the waiting card last.
+    const src = readFileSync(path.join(repoRoot, 'src', 'routes', 'memory.js'), 'utf8');
+    const start = src.indexOf('`', src.indexOf('const tr = await query(', src.indexOf('let tasksForProject')));
+    const tpl = src.slice(start + 1, src.indexOf('`', start + 1));
+    // eslint-disable-next-line no-new-func
+    const initSql = new Function('taskTooEarly', 'taskNeedsOwner', `return \`${tpl}\`;`)(tooEarly, needsOwner);
+    await query("UPDATE tasks SET status = 'open', claimed_by = NULL, not_before = NOW() + INTERVAL '1 hour' WHERE id = $1", [A]);
+    const init = (await query(initSql, ['daas', 1])).rows;
+    assert.equal(init.at(-1).id, A);
+    assert.equal(init.at(-1).too_early, true);
+  } finally {
+    if (server) server.close();
+    if (pool) await pool.end().catch(() => {});
+    db.stop();
+  }
+});

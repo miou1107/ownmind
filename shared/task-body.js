@@ -40,18 +40,27 @@ function text(v) {
 
 // An ISO 8601 time that names its offset. Without one, `new Date()` and Postgres would read it
 // in the server's zone — UTC in the container — eight hours off for a person in Taipei.
-const TIME_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/i;
+const TIME_WITH_OFFSET = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/i;
 
 /**
  * A time given to a card (`not_before`, `retry_at`): nothing, or an instant with its offset.
+ *
+ * The written date and clock must exist as written. `Date.parse` rolls 02-30 into March and
+ * 24:00 into the next day, so a typo would quietly become another date; and a year before 1970
+ * is no time a card waits for (year 0 would reach Postgres, which refuses it with a 500).
  * @returns {{ ok: true, value: string|null } | { ok: false, error: string }}  value in ISO (UTC)
  */
 export function parseTaskTime(v, field) {
   if (v === undefined || v === null || v === '') return { ok: true, value: null };
   const error = `${field} must be a time with its offset, e.g. 2026-12-18T11:00:00+08:00`;
-  if (typeof v !== 'string' || !TIME_WITH_OFFSET.test(v.trim())) return { ok: false, error };
+  const m = typeof v === 'string' ? TIME_WITH_OFFSET.exec(v.trim()) : null;
+  if (!m) return { ok: false, error };
+  const [y, mo, d, h, mi, s] = m.slice(1, 7).map((x) => Number(x ?? 0));
+  const wall = new Date(Date.UTC(y, mo - 1, d, h, mi, s));
+  const exists = y >= 1970 && wall.getUTCFullYear() === y && wall.getUTCMonth() === mo - 1
+    && wall.getUTCDate() === d && wall.getUTCHours() === h && wall.getUTCMinutes() === mi && wall.getUTCSeconds() === s;
   const ms = Date.parse(v.trim());
-  if (Number.isNaN(ms)) return { ok: false, error };
+  if (!exists || Number.isNaN(ms)) return { ok: false, error };
   return { ok: true, value: new Date(ms).toISOString() };
 }
 

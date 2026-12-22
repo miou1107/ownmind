@@ -13,7 +13,8 @@
       list; `mcp/lib/memory-keeping.js` — `taskDeferNotice`
 - [x] console: `TaskCard` shows the two markers; `tasks-vm.js` decides them; zh/en/ja
 - [x] `docs/task-runner.md` — a card that waits for its time
-- [x] tests first: `tests/tasks.test.js`, `tests/task-not-before.test.js`
+- [x] tests first: `tests/tasks.test.js`, `tests/task-not-before.test.js`,
+      `tests/task-not-before-real-db.test.js` (real Postgres)
 - [x] CHANGELOG, FILELIST (未發版)
 - [ ] Deploy: migration 037 runs at start. Vin's call.
 

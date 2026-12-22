@@ -3,17 +3,18 @@
 ## 未發版修改（2026-12-22，任務卡可以寫「幾點後才能做」和延後，issue #242 第一部分）
 
 db/037_task_not_before.sql (new)                         — tasks.not_before (TIMESTAMPTZ), tasks.defer_count (INT NOT NULL DEFAULT 0); additive
-shared/task-body.js                                      — MAX_DEFERS = 3; parseTaskTime (ISO 8601 with its offset, or nothing); normalizeTaskCreate keeps not_before; normalizeTaskDefer (retry_at later than now); deferNote, deferLimitNote
-src/routes/tasks.js                                      — create stores not_before; claim refuses an open card before its not_before inside the claim's own UPDATE and answers 409 naming the time; every list carries not_before, defer_count, too_early, needs_owner and sorts waiting cards after the ones that can be taken; drop with retry_at defers in one UPDATE, and an auto card already deferred MAX_DEFERS times goes to its owner instead (not_before cleared, auto off); tooEarly / needsOwner exported
+shared/task-body.js                                      — MAX_DEFERS = 3; parseTaskTime (ISO 8601 with its offset, the date and clock must exist as written, 1970 or later, or nothing); normalizeTaskCreate keeps not_before; normalizeTaskDefer (retry_at later than now); deferNote, deferLimitNote
+src/routes/tasks.js                                      — create stores not_before; claim refuses an open card before its not_before inside the claim's own UPDATE and answers 409 naming the time, clears the needs_owner mark when a card the cap handed back is taken, and answers with auto / not_before / defer_count; every list carries not_before, defer_count, too_early, needs_owner and sorts waiting cards after the ones that can be taken; drop with retry_at defers in one UPDATE, and an auto card already deferred MAX_DEFERS times goes to its owner instead (not_before cleared, auto off, not counted); tooEarly / needsOwner exported
 src/routes/memory.js                                     — init's project cards carry not_before (while too early) and needs_owner, waiting cards last
-hooks/lib/fetch-project-tasks.js, hooks/lib/render-session-context.js — the Task cards block prints "not before <time>" and "deferred too many times, waits for its owner"
+hooks/lib/fetch-project-tasks.js, hooks/lib/render-session-context.js — the Task cards block prints "not before <local time with offset>" and "deferred too many times, waits for its owner"
 mcp/index.js                                             — not_before on ownmind_task_create, retry_at on ownmind_task_drop (the drop answer carries taskDeferNotice), claim and list descriptions name both markers
 mcp/lib/memory-keeping.js                                — taskDeferNotice: until when in local time and which deferral, or that the card waits for its owner
 client/src/pages/Portal/tasks-vm.js, TasksPage.jsx       — cardMarker; the card line shows the two markers (personal and team pages share TaskCard)
 client/src/i18n/zh.json, en.json, ja.json, en.override.json, ja.override.json — tasks.not_before, tasks.needs_owner
-docs/task-runner.md                                      — a card that waits for its time: one one-shot run per card at not_before, claim by id, defer with retry_at and move the run, the cap
+docs/task-runner.md                                      — a card that waits for its time: one one-shot run per card at not_before, claim by id, auto cards only, a run refused as too early schedules itself at the named time, defer with retry_at and move the run, the cap
 openspec/changes/v1.33.22-a-card-that-waits-for-its-time/ (new) — proposal, spec, tasks
 tests/task-not-before.test.js (new)                      — time parsing, create, claim refused early, list markers and order, defer and the cap, plain drop unchanged, migration, init, MCP schema and notice, session-start block, console marker, runner doc
+tests/task-not-before-real-db.test.js (new)              — the same SQL against a real Postgres (tests/helpers/real-db.js): early claim refused, order, three deferrals, the cap on the count before the deferral, the mark cleared by a claim, plain drop, the init lookup; skipped loudly without docker
 tests/tasks.test.js                                      — create carries not_before; the claim statement carries the time condition
 
 ## v1.33.21 修改（2026-12-13，說「開工」時列出這個專案的新進度）

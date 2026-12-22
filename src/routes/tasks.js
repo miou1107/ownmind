@@ -45,13 +45,14 @@ function visibleWhere(alias, slot) {
  * so a list never says "can be taken" about a card the claim would refuse.
  *   too_early   — open, and its not_before has not come
  *   needs_owner — an `auto` card the cap handed back: open, `auto` off, no not_before, deferred
- *                 more than MAX_DEFERS times. Only the cap writes that combination.
+ *                 MAX_DEFERS times. Only the cap writes that combination (a deferral always
+ *                 sets not_before), and a claim clears it: a person has taken the card.
  */
 export function tooEarly(a) {
   return `(${a}.status = 'open' AND ${a}.not_before IS NOT NULL AND ${a}.not_before > NOW())`;
 }
 export function needsOwner(a) {
-  return `(${a}.status = 'open' AND ${a}.auto = FALSE AND ${a}.not_before IS NULL AND ${a}.defer_count > ${Number(MAX_DEFERS)})`;
+  return `(${a}.status = 'open' AND ${a}.auto = FALSE AND ${a}.not_before IS NULL AND ${a}.defer_count >= ${Number(MAX_DEFERS)})`;
 }
 const WAIT_COLUMNS = `t.not_before, t.defer_count, ${tooEarly('t')} AS too_early, ${needsOwner('t')} AS needs_owner`;
 
@@ -169,12 +170,15 @@ export function createTasksRouter({ query, auth, logger = console }) {
       const session = typeof req.body?.session_id === 'string' ? req.body.session_id.slice(0, 100) : null;
       // One statement decides: open and its time has come (issue #242), or already mine from
       // another session. A check before the UPDATE would leave a window; this leaves none.
+      // Taking a card the cap handed to its owner clears the marker (the count restarts), and
+      // the answer carries `auto`, so a scheduled run can stop on a card nobody marked for it.
       const r = await query(
         `UPDATE tasks SET status = 'claimed', claimed_by = $2, claimed_tool = $3, claimed_session = $4,
-                claimed_at = NOW(), updated_at = NOW()
+                claimed_at = NOW(), updated_at = NOW(),
+                defer_count = CASE WHEN ${needsOwner('tasks')} THEN 0 ELSE defer_count END
           WHERE id = $1 AND ${visibleWhere('tasks', '$2')}
             AND ((status = 'open' AND (not_before IS NULL OR not_before <= NOW())) OR (status = 'claimed' AND claimed_by = $2))
-          RETURNING id, project, title, status, claimed_by, claimed_at, claimed_session`,
+          RETURNING id, project, title, status, auto, not_before, defer_count, claimed_by, claimed_at, claimed_session`,
         [req.params.id, uid, tool, session],
       );
       if (r.rows[0]) return res.json(r.rows[0]);
@@ -251,7 +255,8 @@ export function createTasksRouter({ query, auth, logger = console }) {
    * Issue #242: drop with retry_at — "it still cannot be checked; try again then". One UPDATE,
    * so the cap is decided on the count as it stands: on the right of SET, Postgres reads the
    * row before this statement, so `defer_count` there is the count before this deferral. An
-   * `auto` card already deferred MAX_DEFERS times is handed to its owner instead of deferred.
+   * `auto` card already deferred MAX_DEFERS times is handed to its owner instead of deferred,
+   * and that refusal is not counted: `defer_count` says how many deferrals happened.
    */
   async function deferCard(req, res, retryAt) {
     const at = new Date();
@@ -261,7 +266,7 @@ export function createTasksRouter({ query, auth, logger = console }) {
               not_before = CASE WHEN ${capped} THEN NULL ELSE $3::timestamptz END,
               auto = CASE WHEN ${capped} THEN FALSE ELSE auto END,
               body = body || CASE WHEN ${capped} THEN $5 ELSE $4 END,
-              defer_count = defer_count + 1,
+              defer_count = CASE WHEN ${capped} THEN defer_count ELSE defer_count + 1 END,
               claimed_by = NULL, claimed_tool = NULL, claimed_session = NULL, claimed_at = NULL, updated_at = NOW()
         WHERE id = $1 AND status = 'claimed' AND claimed_by = $2
         RETURNING id, project, title, status, not_before, defer_count, auto, ${needsOwner('tasks')} AS needs_owner`,

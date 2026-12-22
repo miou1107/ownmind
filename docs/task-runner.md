@@ -38,16 +38,21 @@ A card whose `too_early` is true is not "the oldest open card": it cannot be cla
 ## A card that waits for its time
 
 Some work can only be checked later: the results of a run land at 12/18 11:00. Write the card
-now with `not_before` (a time with its offset, e.g. `2026-12-18T11:00:00+08:00`). It is listed
-with `too_early: true` and nobody can claim it before then.
+now with `not_before` (a time with its offset, e.g. `2026-12-18T11:00:00+08:00`) and, when a
+scheduled run is to do it, `auto: true`. It is listed with `too_early: true` and nobody can
+claim it before then.
 
 For such a card, schedule one run of its own, once, at `not_before`, rather than waiting for the
 daily routine. That run takes **that card by its id**, never "the oldest": the oldest open card
-is not the one whose time just came.
+is not the one whose time just came. It works `auto` cards only: the limit on deferrals below
+applies to them alone, so a run that kept deferring any other card would never stop.
 
 ```
 Call ownmind_task_claim with id <id>. If it is refused because the card waits until a later
-time, stop: another run is already scheduled for it.
+time (the run fired a little early), schedule this same prompt once more at the time the
+refusal names, and stop.
+If the answer's `auto` is false, call ownmind_task_drop with the reason "not marked for
+unattended work" and no `retry_at`, and stop.
 Read the card body as the whole brief and do the check it describes.
 If it can be checked: call ownmind_task_done with the result and `evidence`, as above.
 If it cannot be checked yet (the run it checks has not finished): call ownmind_task_drop with
@@ -60,7 +65,8 @@ Call ownmind_log_session with lessons.
 - A deferral is recorded on the card: the note, the new `not_before`, and `defer_count`.
 - An `auto` card is deferred at most 3 times. The 4th `retry_at` hands it to its owner instead:
   `not_before` is cleared, `auto` is turned off so no scheduled run takes it again, and every
-  list marks it `needs_owner` until a person takes it.
+  list marks it `needs_owner` until a person takes it. Taking it clears the mark.
+- Two runs for one card do no harm: the claim is exclusive, and the second is refused.
 - OwnMind keeps no schedule. Moving the one-shot run after a deferral is the run's own last
   step, as in the prompt above.
 

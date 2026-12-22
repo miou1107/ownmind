@@ -107,6 +107,21 @@ export function handoffMatchesProject(handoffProject, aliases) {
 }
 
 /** Minutes since `acceptedAt`, or null when the timestamp cannot be read. */
+/**
+ * Issue #242: an instant on this machine's clock, with its offset — `2026-12-18T11:00+08:00`.
+ * The server sends UTC; printed as is, the AI would tell a person in Taipei "03:00". Anything
+ * that is not a time is printed as it came.
+ */
+function localTimeWithOffset(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const p = (n) => String(n).padStart(2, '0');
+  const off = -d.getTimezoneOffset();
+  const sign = off >= 0 ? '+' : '-';
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+    + `${sign}${p(Math.floor(Math.abs(off) / 60))}:${p(Math.abs(off) % 60)}`;
+}
+
 function minutesSince(acceptedAt, now) {
   const ms = Date.parse(acceptedAt);
   if (!Number.isFinite(ms)) return null;
@@ -391,7 +406,7 @@ export function renderSessionContext(data, broadcasts, {
       const who = c.status === 'claimed' ? (c.holder === 'you' ? ' — claimed by you' : ' — claimed by ' + (c.holder || 'someone')) : '';
       // Issue #242: a card waiting for its time, or handed to its owner after too many deferrals.
       let wait = '';
-      if (c.status === 'open' && c.not_before) { wait = ' — not before ' + c.not_before; anyWaiting = true; }
+      if (c.status === 'open' && c.not_before) { wait = ' — not before ' + localTimeWithOffset(c.not_before); anyWaiting = true; }
       else if (c.status === 'open' && c.needs_owner === true) wait = ' — deferred too many times, waits for its owner';
       lines.push('- #' + c.id + who + wait + ' — ' + (c.title || ''));
     }

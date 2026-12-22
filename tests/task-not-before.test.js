@@ -5,7 +5,13 @@
 // impossible drops the card with `retry_at`, which defers it; an `auto` card deferred too many
 // times stops being taken by scheduled runs and waits for its owner.
 //
-// See openspec/changes/v1.33.22-a-card-that-waits-for-its-time/spec.md.
+// See openspec/changes/v1.33.22-a-card-that-waits-for-its-time/spec.md. What only SQL decides
+// (the cap on the count before this deferral, the markers, the order) is proved against a real
+// Postgres in tests/task-not-before-real-db.test.js; the fake query here proves the routes.
+
+// The person's clock, for the local times the session start and the notice print. Each test
+// file runs in its own process, so this reaches no other file.
+process.env.TZ = 'Asia/Taipei';
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,8 +47,16 @@ describe('parseTaskTime — a time with its offset, or nothing', () => {
     for (const v of [undefined, null, '']) assert.deepEqual(parseTaskTime(v, 'not_before'), { ok: true, value: null });
   });
 
+  it('a leap day is a day', () => {
+    assert.deepEqual(parseTaskTime('2028-02-29T11:00:00+08:00', 'not_before'), { ok: true, value: '2028-02-29T03:00:00.000Z' });
+  });
+
   it('refuses a time without an offset — the server would read it as UTC — and anything else', () => {
-    for (const v of ['2026-12-18T11:00', '2026-12-18', '12/18 11:00', 'tomorrow', 42, '2026-13-40T11:00:00+08:00']) {
+    // 02-30 and 24:00 are refused rather than rolled into the next day or month: a typo must
+    // not quietly become another date. Year 0 would reach Postgres, which refuses it with a 500.
+    for (const v of ['2026-12-18T11:00', '2026-12-18', '12/18 11:00', 'tomorrow', 42, '2026-13-40T11:00:00+08:00',
+      '2026-02-30T11:00:00+08:00', '2027-02-29T11:00:00Z', '2026-12-18T24:00:00Z', '2026-12-18T11:60:00Z',
+      '0000-01-01T00:00:00Z', '1969-12-31T23:59:59Z']) {
       const r = parseTaskTime(v, 'not_before');
       assert.equal(r.ok, false, String(v));
       assert.match(r.error, /^not_before must be a time with its offset, e\.g\. 2026-12-18T11:00:00\+08:00$/);
@@ -168,6 +182,15 @@ describe('PUT /api/tasks/:id/claim — not before its time', () => {
     assert.match(q.calls[0].text, /\(status = 'open' AND \(not_before IS NULL OR not_before <= NOW\(\)\)\) OR \(status = 'claimed' AND claimed_by = \$2\)/);
   });
 
+  it('a person taking a card the cap handed back clears the marker, and the answer says whether the card is auto', async () => {
+    const q = scriptedQuery([[{ id: 12, status: 'claimed' }]]);
+    await request(buildApp(q), 'PUT', '/api/tasks/12/claim', {});
+    const { text } = q.calls[0];
+    assert.match(text, new RegExp(`defer_count = CASE WHEN \\(tasks\\.status = 'open' AND tasks\\.auto = FALSE AND tasks\\.not_before IS NULL AND tasks\\.defer_count >= ${MAX_DEFERS}\\) THEN 0 ELSE defer_count END`));
+    // A scheduled run reads `auto` here and stops on a card its owner never marked unattended.
+    assert.match(text, /RETURNING[^;]*\bauto\b/);
+  });
+
   it('answers 409 naming the card and the time, in `error` itself', async () => {
     const q = scriptedQuery([[], [{ ...OPEN, not_before: FUTURE_ISO, too_early: true }]]);
     const r = await request(buildApp(q), 'PUT', '/api/tasks/12/claim', {});
@@ -186,7 +209,7 @@ describe('GET /api/tasks — every list says whether a card waits', () => {
       assert.match(sql, /t\.not_before/);
       assert.match(sql, /t\.defer_count/);
       assert.match(sql, /\(t\.status = 'open' AND t\.not_before IS NOT NULL AND t\.not_before > NOW\(\)\) AS too_early/);
-      assert.match(sql, new RegExp(`\\(t\\.status = 'open' AND t\\.auto = FALSE AND t\\.not_before IS NULL AND t\\.defer_count > ${MAX_DEFERS}\\) AS needs_owner`));
+      assert.match(sql, new RegExp(`\\(t\\.status = 'open' AND t\\.auto = FALSE AND t\\.not_before IS NULL AND t\\.defer_count >= ${MAX_DEFERS}\\) AS needs_owner`));
     });
   }
 
@@ -198,14 +221,14 @@ describe('GET /api/tasks — every list says whether a card waits', () => {
 });
 
 describe('PUT /api/tasks/:id/drop with retry_at — defer', () => {
+  // What the UPDATE computes (the new not_before, the count, the marker) is only proved by the
+  // real-database test; the scripted answer here would agree with any SQL.
   it('one UPDATE: open again, not_before = retry_at, one more deferral, the note; holder only', async () => {
-    const q = scriptedQuery([[{ id: 12, status: 'open', not_before: FUTURE_ISO, defer_count: 1, auto: true, needs_owner: false }]]);
+    const q = scriptedQuery([[{ id: 12, status: 'open' }]]);
     const r = await request(buildApp(q), 'PUT', '/api/tasks/12/drop', { reason: 'IG run not in yet', retry_at: FUTURE });
     assert.equal(r.status, 200);
-    assert.equal(r.body.not_before, FUTURE_ISO);
     const { text, values } = q.calls[0];
     assert.match(text, /status = 'open'/);
-    assert.match(text, /defer_count = defer_count \+ 1/);
     assert.match(text, /WHERE id = \$1 AND status = 'claimed' AND claimed_by = \$2/);
     assert.match(text, /claimed_by = NULL, claimed_tool = NULL, claimed_session = NULL, claimed_at = NULL/);
     assert.deepEqual(values.slice(0, 3), ['12', 2, FUTURE_ISO]);
@@ -214,13 +237,14 @@ describe('PUT /api/tasks/:id/drop with retry_at — defer', () => {
   });
 
   it('an auto card already deferred MAX_DEFERS times is handed to its owner in the same UPDATE', async () => {
-    const q = scriptedQuery([[{ id: 12, status: 'open', not_before: null, defer_count: MAX_DEFERS + 1, auto: false, needs_owner: true }]]);
+    const q = scriptedQuery([[{ id: 12, status: 'open' }]]);
     const r = await request(buildApp(q), 'PUT', '/api/tasks/12/drop', { reason: 'still late', retry_at: FUTURE });
     assert.equal(r.status, 200);
-    assert.equal(r.body.needs_owner, true);
     const { text, values } = q.calls[0];
-    // Old values on the right of SET: the cap is decided on the count before this deferral.
+    // Old values on the right of SET: the cap is decided on the count before this deferral,
+    // and a deferral that did not happen is not counted.
     const capped = `\\(auto AND defer_count >= ${MAX_DEFERS}\\)`;
+    assert.match(text, new RegExp(`defer_count = CASE WHEN ${capped} THEN defer_count ELSE defer_count \\+ 1 END`));
     assert.match(text, new RegExp(`not_before = CASE WHEN ${capped} THEN NULL ELSE \\$3::timestamptz END`));
     assert.match(text, new RegExp(`auto = CASE WHEN ${capped} THEN FALSE ELSE auto END`));
     assert.match(text, new RegExp(`body = body \\|\\| CASE WHEN ${capped} THEN \\$5 ELSE \\$4 END`));
@@ -309,20 +333,14 @@ describe('the MCP side', () => {
 });
 
 describe('taskDeferNotice — what the person is told', () => {
-  const local = (iso) => {
-    const d = new Date(iso);
-    const p = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-  };
-
-  it('a deferral: until when, in local time, and which deferral it was', () => {
+  it('a deferral: until when, on the person\'s clock, and which deferral it was', () => {
     const n = taskDeferNotice({ id: 12, not_before: FUTURE_ISO, defer_count: 2, needs_owner: false });
-    assert.equal(n, `OwnMind 已經把卡片 #12 延到 ${local(FUTURE_ISO)} 以後，這之前 AI 領不到這張卡（第 2 次延後），你不用做什麼`);
+    assert.equal(n, 'OwnMind 已經把卡片 #12 延到 2099-12-18 11:00 以後，這之前 AI 領不到這張卡（第 2 次延後），你不用做什麼');
   });
 
-  it('the cap: no scheduled run takes it, its owner decides', () => {
-    const n = taskDeferNotice({ id: 12, not_before: null, defer_count: MAX_DEFERS + 1, needs_owner: true });
-    assert.equal(n, '卡片 #12 延後太多次還是做不了，OwnMind 不再讓排程自動接手，改等開卡的人決定下一步');
+  it('the cap: who deferred it how often, that OwnMind stopped the AI taking it, who decides', () => {
+    const n = taskDeferNotice({ id: 12, not_before: null, defer_count: MAX_DEFERS, needs_owner: true });
+    assert.equal(n, `AI 延後 ${MAX_DEFERS} 次還是做不了卡片 #12，OwnMind 已經不讓 AI 自己再接這張卡，等開卡的人決定下一步`);
   });
 
   it('a plain drop has nothing to add', () => {
@@ -354,7 +372,8 @@ describe('the session-start Task cards block', () => {
       { id: 2, title: 'check IG', status: 'open', holder: null, not_before: FUTURE_ISO },
       { id: 3, title: 'check FB', status: 'open', holder: null, needs_owner: true },
     ] } });
-    assert.match(out, new RegExp(`- #2 — not before ${FUTURE_ISO.replace(/\./g, '\\.')} — check IG`));
+    // On the person's clock with its offset, so the AI does not relay 03:00 UTC as "03:00".
+    assert.match(out, /- #2 — not before 2099-12-18T11:00\+08:00 — check IG/);
     assert.match(out, /- #3 — deferred too many times, waits for its owner — check FB/);
     assert.match(out, /cannot be claimed before that time/);
   });
@@ -368,7 +387,7 @@ describe('the session-start Task cards block', () => {
 describe('the console card', () => {
   it('cardMarker: a waiting card, a card that waits for its owner, or nothing', () => {
     assert.deepEqual(cardMarker({ status: 'open', too_early: true, not_before: FUTURE_ISO }), { key: 'tasks.not_before', time: FUTURE_ISO });
-    assert.deepEqual(cardMarker({ status: 'open', needs_owner: true }), { key: 'tasks.needs_owner' });
+    assert.deepEqual(cardMarker({ status: 'open', needs_owner: true, defer_count: MAX_DEFERS }), { key: 'tasks.needs_owner', count: MAX_DEFERS });
     assert.equal(cardMarker({ status: 'open', too_early: false, not_before: FUTURE_ISO }), null);
     assert.equal(cardMarker({ status: 'claimed' }), null);
     assert.equal(cardMarker(null), null);
@@ -380,7 +399,7 @@ describe('the console card', () => {
     for (const lang of ['zh', 'en', 'ja']) {
       const dict = JSON.parse(read(`client/src/i18n/${lang}.json`));
       assert.ok(dict['tasks.not_before']?.includes('{time}'), `${lang} tasks.not_before`);
-      assert.ok(dict['tasks.needs_owner'], `${lang} tasks.needs_owner`);
+      assert.ok(dict['tasks.needs_owner']?.includes('{count}'), `${lang} tasks.needs_owner`);
     }
   });
 });
@@ -392,5 +411,20 @@ describe('docs/task-runner.md — a card that waits for its time', () => {
     assert.match(doc, /ownmind_task_claim with id/);
     assert.match(doc, /retry_at/);
     assert.match(doc, /needs_owner/);
+  });
+
+  it('the cap only stops auto cards, so the recipe works auto cards only and stops on any other', () => {
+    const doc = read('docs/task-runner.md');
+    const section = doc.slice(doc.indexOf('## A card that waits for its time'), doc.indexOf('## What the person does'));
+    assert.match(section, /auto: true/);
+    assert.match(section, /If the answer's `auto` is false/);
+  });
+
+  it('a run that fires a little early schedules itself again rather than stopping', () => {
+    const doc = read('docs/task-runner.md');
+    // Lines are wrapped in the doc; a sentence is matched with its line breaks folded.
+    const section = doc.slice(doc.indexOf('## A card that waits for its time'), doc.indexOf('## What the person does')).replace(/\s+/g, ' ');
+    assert.doesNotMatch(section, /another run is already scheduled/);
+    assert.match(section, /schedule this same prompt once more at the time the refusal names/);
   });
 });

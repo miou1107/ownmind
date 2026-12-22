@@ -127,7 +127,7 @@
   "tasks.held_by": "{name} is on it",
   "tasks.owned_by": "opened by {name}",
   "tasks.not_before": "Not before {time}; the AI cannot take it until then",
-  "tasks.needs_owner": "The AI put it off too many times and still cannot do it; it waits for you to decide",
+  "tasks.needs_owner": "The AI put it off {count} times and still cannot do it; it waits for you to decide",
   "tasks.status.open": "Waiting for an AI to pick it up",
   "tasks.status.claimed": "In progress",
   "tasks.status.done": "Finished",
