@@ -50,7 +50,8 @@ applies to them alone, so a run that kept deferring any other card would never s
 ```
 Call ownmind_task_claim with id <id>. If it is refused because the card waits until a later
 time (the run fired a little early), schedule this same prompt once more at the time the
-refusal names, and stop.
+refusal names, and stop. If the refusal says to claim it again (its time came while you
+asked), call ownmind_task_claim with id <id> once more.
 If the answer's `auto` is false, call ownmind_task_drop with the reason "not marked for
 unattended work" and no `retry_at`, and stop.
 Read the card body as the whole brief and do the check it describes.
@@ -65,7 +66,8 @@ Call ownmind_log_session with lessons.
 - A deferral is recorded on the card: the note, the new `not_before`, and `defer_count`.
 - An `auto` card is deferred at most 3 times. The 4th `retry_at` hands it to its owner instead:
   `not_before` is cleared, `auto` is turned off so no scheduled run takes it again, and every
-  list marks it `needs_owner` until a person takes it. Taking it clears the mark.
+  list marks it `needs_owner` until a person takes it. Taking it clears the mark. Reopening a
+  closed card starts its count over.
 - Two runs for one card do no harm: the claim is exclusive, and the second is refused.
 - OwnMind keeps no schedule. Moving the one-shot run after a deferral is the run's own last
   step, as in the prompt above.

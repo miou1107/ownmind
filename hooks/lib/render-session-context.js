@@ -106,7 +106,6 @@ export function handoffMatchesProject(handoffProject, aliases) {
   return false;
 }
 
-/** Minutes since `acceptedAt`, or null when the timestamp cannot be read. */
 /**
  * Issue #242: an instant on this machine's clock, with its offset — `2026-12-18T11:00+08:00`.
  * The server sends UTC; printed as is, the AI would tell a person in Taipei "03:00". Anything
@@ -122,6 +121,7 @@ function localTimeWithOffset(iso) {
     + `${sign}${p(Math.floor(Math.abs(off) / 60))}:${p(Math.abs(off) % 60)}`;
 }
 
+/** Minutes since `acceptedAt`, or null when the timestamp cannot be read. */
 function minutesSince(acceptedAt, now) {
   const ms = Date.parse(acceptedAt);
   if (!Number.isFinite(ms)) return null;

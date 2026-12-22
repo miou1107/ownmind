@@ -31,7 +31,8 @@ test('task cards that wait for their time, against a real database', async (t) =
   try {
     const skipped = db.applyMigrations(path.join(repoRoot, 'db'));
     assert.equal(skipped.some((s) => /^0(01|30|34|37)_/.test(s)), false, `migrations failed to apply: ${skipped.join('; ')}`);
-    // 037 is re-run by every start of the server; a second run must be a no-op.
+    // The server records 037 once it runs and skips it after that; should it ever run twice
+    // all the same (a hand-run script, a lost record), the second run must be a no-op.
     db.psql(readFileSync(path.join(repoRoot, 'db', '037_task_not_before.sql'), 'utf8'));
 
     process.env.DB_HOST = '127.0.0.1';
@@ -151,6 +152,20 @@ test('task cards that wait for their time, against a real database', async (t) =
     await call('PUT', `/api/tasks/${A}/claim`, {});
     assert.equal((await call('PUT', `/api/tasks/${A}/drop`, { reason: 'x', retry_at: '2000-01-01T00:00:00Z' })).status, 400);
     assert.equal((await row(A)).status, 'claimed');
+
+    // An auto card deferred to the cap, then closed, then reopened by its owner: the next
+    // deferral is the first of a new round, not a fourth.
+    await query(`UPDATE tasks SET status = 'done', auto = TRUE, defer_count = ${MAX_DEFERS},
+                   not_before = NOW() - INTERVAL '1 hour', claimed_by = NULL, done_at = NOW() WHERE id = $1`, [A]);
+    assert.equal((await call('PUT', `/api/tasks/${A}/reopen`, { note: 'the check was wrong' })).status, 200);
+    const reopened = await row(A);
+    assert.equal(reopened.defer_count, 0);
+    assert.equal(reopened.not_before, null);
+    assert.equal((await call('PUT', `/api/tasks/${A}/claim`, {})).status, 200);
+    const again = await call('PUT', `/api/tasks/${A}/drop`, { reason: 'still running', retry_at: taipei(3600e3) });
+    assert.equal(again.body.defer_count, 1);
+    assert.equal(again.body.needs_owner, false);
+    assert.equal(again.body.auto, true);
 
     // The init lookup, as written in src/routes/memory.js, runs and puts the waiting card last.
     const src = readFileSync(path.join(repoRoot, 'src', 'routes', 'memory.js'), 'utf8');

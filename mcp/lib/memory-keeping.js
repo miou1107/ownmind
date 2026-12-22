@@ -166,7 +166,7 @@ function localTime(iso) {
 export function taskDeferNotice(data) {
   if (!data || typeof data !== 'object') return null;
   if (data.needs_owner === true) {
-    return `AI 延後 ${data.defer_count} 次還是做不了卡片 #${data.id}，OwnMind 已經不讓 AI 自己再接這張卡，等開卡的人決定下一步`;
+    return `AI 延後 ${data.defer_count} 次還是做不了卡片 #${data.id}，OwnMind 已經不讓 AI 自己再接這張卡。開卡的人要繼續，就在對話裡叫 AI 接卡片 #${data.id}`;
   }
   if (data.not_before) {
     return `OwnMind 已經把卡片 #${data.id} 延到 ${localTime(data.not_before)} 以後，這之前 AI 領不到這張卡（第 ${data.defer_count} 次延後），你不用做什麼`;

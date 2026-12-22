@@ -199,6 +199,11 @@ export function createTasksRouter({ query, auth, logger = console }) {
         const since = at && !Number.isNaN(at.getTime()) ? ` since ${at.toISOString()}` : '';
         return res.status(409).json({ error: `Task already claimed by ${who}${since}`, claimed_by: row.holder_name, claimed_at: row.claimed_at });
       }
+      if (row.status === 'open') {
+        // Refused, yet open and not too early now: its time came (or it was handed back)
+        // between the UPDATE and this read. "Not open" would make a scheduled run give up.
+        return res.status(409).json({ error: `Card #${row.id} became free to take just now; claim it again`, status: row.status });
+      }
       return res.status(409).json({ error: 'Task is not open', status: row.status });
     } catch (err) {
       logger.error('task claim failed', { error: err.message });
@@ -307,6 +312,8 @@ export function createTasksRouter({ query, auth, logger = console }) {
   /**
    * PUT /:id/reopen — a close that was wrong. Owner or admin; done or reviewed → open, with
    * everything the close wrote cleared and a note in the body saying who sent it back and why.
+   * The deferrals start over too (issue #242): the cap is about one stretch of unattended
+   * retries, and the owner reopening the card ends that stretch.
    */
   router.put('/:id/reopen', async (req, res) => {
     try {
@@ -324,7 +331,7 @@ export function createTasksRouter({ query, auth, logger = console }) {
         `UPDATE tasks SET status = 'open', body = body || $2,
                 claimed_by = NULL, claimed_tool = NULL, claimed_session = NULL, claimed_at = NULL,
                 result = NULL, evidence = NULL, done_at = NULL, reviewed_by = NULL, reviewed_at = NULL,
-                updated_at = NOW()
+                not_before = NULL, defer_count = 0, updated_at = NOW()
           WHERE id = $1 AND status IN ('done', 'reviewed')
           RETURNING id, project, title, status, body`,
         [req.params.id, note],

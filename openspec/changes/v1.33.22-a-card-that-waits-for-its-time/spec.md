@@ -30,6 +30,18 @@ THEN in the same UPDATE `defer_count` goes back to 0: a person has taken it, the
 GIVEN a card already claimed by the caller from another session
 THEN the claim moves to this session as before; `not_before` plays no part.
 
+GIVEN a claim refused although the card, read right after, is open and not too early (its
+time came, or it was handed back, between the two statements)
+THEN 409 with `Card #<id> became free to take just now; claim it again`, not "not open", so
+a run that fires on the dot tries again instead of giving up.
+
+## Reopening
+
+GIVEN a done or reviewed card
+WHEN its owner or an admin reopens it
+THEN besides what reopening already clears, `not_before` goes to NULL and `defer_count` to 0:
+the cap counts one stretch of unattended retries, and the reopen ends it.
+
 ## Listing
 
 GIVEN any list (`?project=`, `?mine=true`, `?all=true`, with or without `full=true`)
@@ -71,8 +83,8 @@ THEN 403 as before.
 
 GIVEN `ownmind_task_drop` returns a deferred card
 THEN the tool answer carries a notice in the person's words: until when it waits and how
-many times it was deferred, or that OwnMind stopped scheduled runs from taking it and its
-owner decides.
+many times it was deferred, or that OwnMind stopped the AI taking it on its own and that
+whoever opened it, to go on, asks an AI in a conversation to take the card.
 
 ## Session-start context
 
@@ -89,8 +101,10 @@ GIVEN a card with `too_early`
 THEN the card line shows `<local time> 以後才能做`.
 
 GIVEN a card with `needs_owner`
-THEN the card line shows that the AI deferred it `defer_count` times and it waits for the
-person.
+THEN the card line shows that the AI deferred it `defer_count` times, that OwnMind stopped
+the AI taking it on its own, and that whoever opened it asks an AI in a conversation to take
+it. It names whoever opened the card, not "you": the team page shows the same card to people
+who did not open it.
 
 ## The runner recipe
 

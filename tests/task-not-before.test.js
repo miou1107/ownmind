@@ -198,6 +198,23 @@ describe('PUT /api/tasks/:id/claim — not before its time', () => {
     assert.equal(r.body.error, `Card #12 waits until ${FUTURE_ISO}; nobody can take it before then`);
     assert.equal(r.body.not_before, FUTURE_ISO);
   });
+
+  it('a card whose time came between the refused UPDATE and the read is not called "not open"', async () => {
+    // A run that fires on the dot can lose this race; told "not open" it would stop for good.
+    const q = scriptedQuery([[], [{ ...OPEN, not_before: '2026-01-01T00:00:00.000Z', too_early: false }]]);
+    const r = await request(buildApp(q), 'PUT', '/api/tasks/12/claim', {});
+    assert.equal(r.status, 409);
+    assert.equal(r.body.error, 'Card #12 became free to take just now; claim it again');
+  });
+});
+
+describe('PUT /api/tasks/:id/reopen — a reopened card starts its deferrals over', () => {
+  it('the UPDATE clears not_before and the count, so the cap is not spent before the first deferral', async () => {
+    const q = scriptedQuery([[{ ...OPEN, status: 'done', defer_count: MAX_DEFERS }], [{ id: 12, status: 'open' }]]);
+    const r = await request(buildApp(q), 'PUT', '/api/tasks/12/reopen', { note: 'the check was wrong' });
+    assert.equal(r.status, 200);
+    assert.match(q.calls[1].text, /UPDATE tasks SET status = 'open'[^;]*not_before = NULL, defer_count = 0/);
+  });
 });
 
 describe('GET /api/tasks — every list says whether a card waits', () => {
@@ -338,9 +355,9 @@ describe('taskDeferNotice — what the person is told', () => {
     assert.equal(n, 'OwnMind 已經把卡片 #12 延到 2099-12-18 11:00 以後，這之前 AI 領不到這張卡（第 2 次延後），你不用做什麼');
   });
 
-  it('the cap: who deferred it how often, that OwnMind stopped the AI taking it, who decides', () => {
+  it('the cap: who deferred it how often, that OwnMind stopped the AI taking it, what the owner does', () => {
     const n = taskDeferNotice({ id: 12, not_before: null, defer_count: MAX_DEFERS, needs_owner: true });
-    assert.equal(n, `AI 延後 ${MAX_DEFERS} 次還是做不了卡片 #12，OwnMind 已經不讓 AI 自己再接這張卡，等開卡的人決定下一步`);
+    assert.equal(n, `AI 延後 ${MAX_DEFERS} 次還是做不了卡片 #12，OwnMind 已經不讓 AI 自己再接這張卡。開卡的人要繼續，就在對話裡叫 AI 接卡片 #12`);
   });
 
   it('a plain drop has nothing to add', () => {
@@ -400,6 +417,14 @@ describe('the console card', () => {
       const dict = JSON.parse(read(`client/src/i18n/${lang}.json`));
       assert.ok(dict['tasks.not_before']?.includes('{time}'), `${lang} tasks.not_before`);
       assert.ok(dict['tasks.needs_owner']?.includes('{count}'), `${lang} tasks.needs_owner`);
+    }
+    // The team page shows the same card to people who did not open it, so the sentence names
+    // who acts (whoever opened it) and what they do (ask an AI in a conversation to take it).
+    const zh = JSON.parse(read('client/src/i18n/zh.json'))['tasks.needs_owner'];
+    assert.equal(zh, 'AI 延後 {count} 次還是做不了，OwnMind 不讓 AI 自己再接。開卡的人要繼續，就在對話裡叫 AI 接這張卡');
+    for (const f of ['en', 'en.override', 'ja', 'ja.override']) {
+      const s = JSON.parse(read(`client/src/i18n/${f}.json`))['tasks.needs_owner'];
+      assert.ok(s && !/\byou\b|あなた/i.test(s), `${f}: names whoever opened the card, not "you"`);
     }
   });
 });
