@@ -1,5 +1,10 @@
 # OwnMind 檔案結構
 
+## 未發版修改（2026-12-24，收工檢查面板點過之後可以正常捲動）
+
+mods/wrapup-check/hooks/register.tsx                     — desktop only: an invisible 1x1 interactive Svg, a row as the outermost Box, a fixed-height Box around the checklist (checklistSize), so a redraw no longer moves the scroll position after a click; the open items use the theme colors error / warning
+mods/wrapup-check/hooks/pane.test.tsx                    — new test for those three parts and the colors; the desktop tests read the checklist picture, not the first Svg
+
 ## v1.33.22 修改（2026-12-23，伺服器改用 Node 24）
 
 package.json, package-lock.json                          — version 1.33.22
