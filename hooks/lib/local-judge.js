@@ -75,44 +75,25 @@ const DEFAULT_AGY_MODEL = 'gemini-3.8-flash-low';
 const EXCERPT_CHARS = 200;
 
 /**
- * Judge one reply against the rules the server said apply to it.
+ * Ask the user's own model one question and hand back what it printed.
  *
- * @param {object}   opts
- * @param {Array}    opts.rules           from the server's select-only response; each needs
- *                                        `id` and `judgeText`
- * @param {string}   opts.assistantText   the reply being audited
- * @param {string[]} [opts.userPrompts]
- * @param {string}   [opts.model]
- * @param {number}   [opts.timeoutMs]
- * @param {string}   [opts.claudeBin]     overridable so tests do not spend 18s and real quota
- * @param {Function} [opts.spawnImpl]
- * @returns {Promise<{outcome: 'clean'|'violation'|'skipped'|'failed',
- *                    violations: Array, failure?: string, reason?: string, latencyMs: number}>}
+ * Shared by the rule check and the evidence check (evidence-judge.js), so there is one place that
+ * knows how the CLI is started, kept from recursing, timed out and diagnosed.
+ *
+ * @returns {Promise<{stdout: string}|{outcome: 'failed', failure: string, reason: string}>}
  */
-export async function judgeLocally({
-  rules,
-  assistantText,
-  userPrompts = [],
+export async function askLocalModel({
+  system,
+  prompt,
   model,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   claudeBin = 'claude',
   cli = 'claude',
   agyBin = 'agy',
   spawnImpl = spawn,
-  // Values the caller knows are secret (the OwnMind key it holds), masked in what goes back.
-  secrets = [],
-} = {}) {
+}) {
   const useAgy = cli === 'agy';
   const chosenModel = model || (useAgy ? DEFAULT_AGY_MODEL : DEFAULT_MODEL);
-  const startedAt = Date.now();
-  const done = (out) => ({ violations: [], latencyMs: Date.now() - startedAt, ...out });
-
-  // No rules applied to this turn. Launching the CLI to be told so costs the user ~18s of
-  // their own quota for an answer already known — and calling the result "clean" would claim
-  // a check that never happened.
-  if (!Array.isArray(rules) || rules.length === 0) return done({ outcome: 'skipped' });
-
-  const prompt = buildJudgeUserPrompt({ rules, assistantText, userPrompts });
   const argv = [
     '-p',
     '--model', chosenModel,
@@ -140,7 +121,7 @@ export async function judgeLocally({
     '--safe-mode',
     // Nothing here is a conversation worth resuming, and one file per checked turn adds up.
     '--no-session-persistence',
-    '--system-prompt', JUDGE_SYSTEM,
+    '--system-prompt', system,
   ];
 
   let result;
@@ -159,7 +140,7 @@ export async function judgeLocally({
         '--mode', 'plan',
         '--sandbox',
         '--output-format', 'text',
-        '-p', `${JUDGE_SYSTEM}\n\n${prompt}`,
+        '-p', `${system}\n\n${prompt}`,
       ];
       const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ownmind-judge-'));
       try {
@@ -188,7 +169,7 @@ export async function judgeLocally({
     const shimFailure = err?.code === 'shim-unknown' || err?.code === 'shim-unreadable';
     const noCli = !shimFailure && (err?.code === 'ENOENT' || err?.code === 'not-found');
     const binName = useAgy ? agyBin : claudeBin;
-    return done({
+    return {
       outcome: 'failed',
       failure: shimFailure ? 'bad-cli-shape' : noCli ? 'no-cli' : 'spawn',
       reason: noCli
@@ -196,15 +177,15 @@ export async function judgeLocally({
         : shimFailure
           ? `${binName} is installed but cannot be started from here: ${err.message}`
           : `could not start ${binName}: ${err?.message || err}`,
-    });
+    };
   }
 
   if (result.timedOut) {
-    return done({
+    return {
       outcome: 'failed',
       failure: 'timeout',
       reason: `the judge did not answer within ${timeoutMs}ms`,
-    });
+    };
   }
   if (result.code !== 0) {
     // A CLI that refuses is not a CLI that is missing, and one particular refusal is worth
@@ -220,12 +201,59 @@ export async function judgeLocally({
     const said = `${result.stderr || ''}\n${result.stdout || ''}`;
     // Claude Code's wording only. agy signs in differently and says so differently.
     const loggedOut = !useAgy && /not logged in|please run \/login|oauth session expired/i.test(said);
-    return done({
+    return {
       outcome: 'failed',
       failure: loggedOut ? 'not-logged-in' : 'exit',
       reason: `the judge exited ${result.code}: ${excerpt(result.stderr || result.stdout)}`,
-    });
+    };
   }
+
+  return { stdout: result.stdout };
+}
+
+/**
+ * Judge one reply against the rules the server said apply to it.
+ *
+ * @param {object}   opts
+ * @param {Array}    opts.rules           from the server's select-only response; each needs
+ *                                        `id` and `judgeText`
+ * @param {string}   opts.assistantText   the reply being audited
+ * @param {string[]} [opts.userPrompts]
+ * @param {string}   [opts.model]
+ * @param {number}   [opts.timeoutMs]
+ * @param {string}   [opts.claudeBin]     overridable so tests do not spend 18s and real quota
+ * @param {Function} [opts.spawnImpl]
+ * @returns {Promise<{outcome: 'clean'|'violation'|'skipped'|'failed',
+ *                    violations: Array, failure?: string, reason?: string, latencyMs: number}>}
+ */
+export async function judgeLocally({
+  rules,
+  assistantText,
+  userPrompts = [],
+  model,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  claudeBin = 'claude',
+  cli = 'claude',
+  agyBin = 'agy',
+  spawnImpl = spawn,
+  // Values the caller knows are secret (the OwnMind key it holds), masked in what goes back.
+  secrets = [],
+} = {}) {
+  const startedAt = Date.now();
+  const done = (out) => ({ violations: [], latencyMs: Date.now() - startedAt, ...out });
+
+  // No rules applied to this turn. Launching the CLI to be told so costs the user ~18s of
+  // their own quota for an answer already known — and calling the result "clean" would claim
+  // a check that never happened.
+  if (!Array.isArray(rules) || rules.length === 0) return done({ outcome: 'skipped' });
+
+  const answer = await askLocalModel({
+    system: JUDGE_SYSTEM,
+    prompt: buildJudgeUserPrompt({ rules, assistantText, userPrompts }),
+    model, timeoutMs, claudeBin, cli, agyBin, spawnImpl,
+  });
+  if (answer.outcome === 'failed') return done(answer);
+  const result = answer;
 
   const parsed = parseJudgeAnswer(result.stdout);
   const { verdicts, parseFailed } = normaliseVerdicts(parsed);
