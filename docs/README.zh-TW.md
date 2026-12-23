@@ -4,7 +4,7 @@ Personalized persistent memory for AI
 
 **網站**：https://miou1107.github.io/ownmind/
 
-**目前版本：v1.33.21** · 詳見 [更新紀錄 CHANGELOG](../CHANGELOG.md)
+**目前版本：v1.33.22** · 詳見 [更新紀錄 CHANGELOG](../CHANGELOG.md)
 
 # OwnMind — 最佳 Harness Engine AI 管控系統
 
@@ -519,7 +519,7 @@ GET    /api/compliance/stats     # 查詢合規率統計
 
 ## 技術棧
 
-- 後端：Node.js 20+ / Express
+- 後端：Node.js 24 / Express
 - 資料庫：PostgreSQL 16 + pgvector
 - 部署：Docker Compose
 - 客戶端 hook：Node.js（macOS / Linux / Windows）

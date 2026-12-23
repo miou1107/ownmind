@@ -4,7 +4,7 @@ Personalized persistent memory for AI
 
 **Website**: https://miou1107.github.io/ownmind/
 
-**Current version: v1.33.21** · see [CHANGELOG](CHANGELOG.md) for details
+**Current version: v1.33.22** · see [CHANGELOG](CHANGELOG.md) for details
 
 # OwnMind — Cross-platform AI Memory & Iron-Rule Enforcement System
 
@@ -520,7 +520,7 @@ Full API docs in [OpenAPI spec](openapi.yaml) (if available).
 
 ## Tech Stack
 
-- Backend: Node.js 20+ / Express
+- Backend: Node.js 24 / Express
 - Database: PostgreSQL 16 + pgvector
 - Deployment: Docker Compose
 - Client hooks: Node.js (macOS / Linux / Windows)

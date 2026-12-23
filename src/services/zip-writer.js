@@ -32,7 +32,7 @@ const MAX_ENTRIES = 0xffff;
 
 let crcTable = null;
 
-/** CRC-32 (IEEE) of a buffer. zlib.crc32 only exists from Node 22, and the server runs on 20. */
+/** CRC-32 (IEEE) of a buffer. zlib.crc32 only exists from Node 22, and the tests also run on Node 20. */
 export function crc32(buf) {
   if (!crcTable) {
     crcTable = new Uint32Array(256);
