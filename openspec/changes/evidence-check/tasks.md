@@ -1,0 +1,8 @@
+- [x] Failing tests first: claims, turn record, model question, pushback step, hook end to end
+- [x] shared/evidence-claims.js, hooks/lib/turn-record.js, hooks/lib/evidence-judge.js, hooks/lib/evidence-step.js
+- [x] local-judge.js: the CLI call becomes askLocalModel, shared by both checks
+- [x] hooks/ownmind-reply-lint.js runs the step and exits 2 with its reason
+- [x] Real run against Claude Code: a reply without a lookup comes back corrected
+- [x] Three cases against the real models, both CLIs
+- [x] README (three languages), CHANGELOG, FILELIST
+- [ ] Owner's two-week trial, then the owner decides on merge and release
