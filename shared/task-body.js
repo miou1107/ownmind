@@ -48,6 +48,8 @@ const TIME_WITH_OFFSET = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:
  * The written date and clock must exist as written. `Date.parse` rolls 02-30 into March and
  * 24:00 into the next day, so a typo would quietly become another date; and a year before 1970
  * is no time a card waits for (year 0 would reach Postgres, which refuses it with a 500).
+ * Nor is one past 9999 in UTC: 9999-12-31T23:59:59-08:00 is year 10000 there, which
+ * `toISOString` writes as +010000 and Postgres cannot read (PR #243 review: a 500).
  * @returns {{ ok: true, value: string|null } | { ok: false, error: string }}  value in ISO (UTC)
  */
 export function parseTaskTime(v, field) {
@@ -61,7 +63,11 @@ export function parseTaskTime(v, field) {
     && wall.getUTCDate() === d && wall.getUTCHours() === h && wall.getUTCMinutes() === mi && wall.getUTCSeconds() === s;
   const ms = Date.parse(v.trim());
   if (!exists || Number.isNaN(ms)) return { ok: false, error };
-  return { ok: true, value: new Date(ms).toISOString() };
+  const at = new Date(ms);
+  if (at.getUTCFullYear() > 9999) {
+    return { ok: false, error: `${field} is past the end of year 9999 in UTC, the latest time OwnMind accepts` };
+  }
+  return { ok: true, value: at.toISOString() };
 }
 
 /**
@@ -125,6 +131,25 @@ export function normalizeTaskDefer(args, now = new Date()) {
 }
 
 /**
+ * PR #243 review: the new time its owner gives a card, or `null` (or an empty string) to clear
+ * it. The key must be there: a call that forgot the argument must not free the card. A time not
+ * later than `now` is refused like `retry_at`'s — clearing is how a card is freed now.
+ * @returns {{ ok: true, not_before: string|null } | { ok: false, error: string }}
+ */
+export function normalizeTaskReschedule(args, now = new Date()) {
+  const a = (args && typeof args === 'object') ? args : {};
+  if (!Object.prototype.hasOwnProperty.call(a, 'not_before')) {
+    return { ok: false, error: 'not_before is required: the new time with its offset, or null to clear it' };
+  }
+  const t = parseTaskTime(a.not_before, 'not_before');
+  if (!t.ok) return { ok: false, error: t.error };
+  if (t.value !== null && Date.parse(t.value) <= now.getTime()) {
+    return { ok: false, error: 'not_before must be later than now; pass null to clear it' };
+  }
+  return { ok: true, not_before: t.value };
+}
+
+/**
  * @returns {{ ok: true, result: string, evidence: string, links: object } | { ok: false, error: string }}
  */
 export function normalizeTaskDone(args) {
@@ -149,6 +174,13 @@ export function reopenNote({ name, note, at }) {
 export function deferNote({ name, reason, at, until }) {
   const when = at instanceof Date ? at.toISOString() : String(at || '');
   return `\n\n[deferred ${when} by ${name || 'the holder'} until ${until}] ${text(reason) || 'no reason given'}`;
+}
+
+/** The note appended when the card's owner changes its time, or clears it (`until` null). */
+export function rescheduleNote({ name, at, until }) {
+  const when = at instanceof Date ? at.toISOString() : String(at || '');
+  return `\n\n[time changed ${when} by ${name || 'the owner'}] `
+    + (until ? `waits until ${until}` : 'no longer waits; anyone can take it now');
 }
 
 /** The note appended instead when an `auto` card has been deferred MAX_DEFERS times already. */

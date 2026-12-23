@@ -51,7 +51,8 @@ applies to them alone, so a run that kept deferring any other card would never s
 Call ownmind_task_claim with id <id>. If it is refused because the card waits until a later
 time (the run fired a little early), schedule this same prompt once more at the time the
 refusal names, and stop. If the refusal says to claim it again (its time came while you
-asked), call ownmind_task_claim with id <id> once more.
+asked), call ownmind_task_claim with id <id> once more. Never call ownmind_task_reschedule:
+a card's time is for the person who opened it to change.
 If the answer's `auto` is false, call ownmind_task_drop with the reason "not marked for
 unattended work" and no `retry_at`, and stop.
 Read the card body as the whole brief and do the check it describes.
@@ -68,6 +69,16 @@ Call ownmind_log_session with lessons.
   `not_before` is cleared, `auto` is turned off so no scheduled run takes it again, and every
   list marks it `needs_owner` until a person takes it. Taking it clears the mark. Reopening a
   closed card starts its count over.
+- A card written with the wrong time (the wrong year) is fixed by the person who opened it:
+  they ask an AI in a conversation, which calls `ownmind_task_reschedule` with the new time, or
+  an empty one so the card can be taken now. Nobody else can, an admin included, and only while
+  the card is open. The change is noted on the card. A card the limit handed back loses its
+  mark and its count starts over, as when a person takes it; an `auto` card keeps its count,
+  so changing the time does not wipe its deferrals. Changing the time is not counted as a
+  deferral either, and the server cannot tell a run from the owner whose account it uses:
+  what keeps a run from postponing a card this way is the line in the prompt above and the
+  tool's description. OwnMind keeps no schedule: the AI that changed the time moves the
+  card's one-shot run to the new time.
 - Two runs for one card do no harm: the claim is exclusive, and the second is refused.
 - OwnMind keeps no schedule. Moving the one-shot run after a deferral is the run's own last
   step, as in the prompt above.

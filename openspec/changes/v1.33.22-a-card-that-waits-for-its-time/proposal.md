@@ -37,6 +37,12 @@ the next run takes it again straight away.
    one one-shot scheduled run per card, at `not_before`, that claims that card by id (never
    "the oldest"), and moves itself when the card is deferred.
 
+6. **The owner fixes a wrong time** (PR #243 review). A card written with the wrong year
+   could be taken by nobody, its owner included, and so never finished or closed.
+   `ownmind_task_reschedule` (`PUT /api/tasks/:id/reschedule`) lets the person who opened
+   an open card change its `not_before` or clear it; everyone else is refused. And a time
+   past 9999-12-31T23:59:59Z in UTC is now a 400 naming the limit instead of a 500.
+
 ## What does not change
 
 - The server runs no model and no scheduler. The runner stays outside OwnMind (v1.31.3's
@@ -60,6 +66,18 @@ the next run takes it again straight away.
 - `retry_at` must be in the future; a past one would defer nothing.
 - A card handed to its owner by the cap keeps `auto = false`; there is no route to turn
   `auto` back on. Writing a new card is the way back into the unattended queue.
+
+- Changing a card's time (PR #243 review): the person who opened it only, as Vin asked; an
+  admin is refused too. Only while the card is open: a holder defers with `retry_at`. A
+  call must name the new time or `null`, so a forgotten argument does not free the card, and
+  a new time must be later than now (clearing is how a card is freed now). A card the cap
+  handed back starts its count over and loses its mark, as when a person claims it; any other
+  card keeps its count. Scheduled runs work under their owner's account, so a reset on every
+  change would let a run defer an `auto` card forever. The change is not counted as a
+  deferral either, so a run that ignored the tool's description could still postpone a card
+  this way: the server cannot tell the run from the owner, and the description and the
+  runner recipe are what stop it. It is done by asking an AI in a conversation; the console
+  gets no button for it.
 
 ## Migration
 

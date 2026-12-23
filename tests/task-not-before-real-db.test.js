@@ -50,9 +50,11 @@ test('task cards that wait for their time, against a real database', async (t) =
       (1, 'eric@example.com', 'Eric', 'key-1', 'user'), (2, 'vin@example.com', 'Vin', 'key-2', 'admin');`);
 
     const ERIC = { id: 1, name: 'Eric', role: 'user' };
+    const VIN = { id: 2, name: 'Vin', role: 'admin' };
+    let actor = ERIC;
     const app = express();
     app.use(express.json());
-    app.use('/api/tasks', createTasksRouter({ query, auth: (req, _res, next) => { req.user = ERIC; next(); }, logger: { error() {} } }));
+    app.use('/api/tasks', createTasksRouter({ query, auth: (req, _res, next) => { req.user = actor; next(); }, logger: { error() {} } }));
     server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
     const port = server.address().port;
     const call = (method, p, body) => new Promise((resolve, reject) => {
@@ -166,6 +168,58 @@ test('task cards that wait for their time, against a real database', async (t) =
     assert.equal(again.body.defer_count, 1);
     assert.equal(again.body.needs_owner, false);
     assert.equal(again.body.auto, true);
+
+    // PR #243 review: a time past the limit is a 400 naming it. It used to reach the INSERT,
+    // written as year +010000, and come back as a 500.
+    const tooLate = await call('POST', '/api/tasks', { project: 'daas', title: 'x', not_before: '9999-12-31T23:59:59-08:00' });
+    assert.equal(tooLate.status, 400);
+    assert.equal(tooLate.body.error, 'not_before is past the end of year 9999 in UTC, the latest time OwnMind accepts');
+
+    // PR #243 review: a card written with the wrong year. Nobody can take it, its owner
+    // included; only its owner can change that time — an admin who did not open it cannot.
+    const wrongYear = await call('POST', '/api/tasks', { project: 'daas', title: 'wrong year', not_before: taipei(366 * 24 * 3600e3) });
+    const B = wrongYear.body.id;
+    const wrongAt = new Date(wrongYear.body.not_before).getTime();
+    assert.equal((await call('PUT', `/api/tasks/${B}/claim`, {})).status, 409);
+    actor = VIN;
+    const notTheirs = await call('PUT', `/api/tasks/${B}/reschedule`, { not_before: null });
+    assert.equal(notTheirs.status, 403);
+    assert.equal(notTheirs.body.error, `Only the person who opened card #${B} can change its time`);
+    assert.equal(new Date((await row(B)).not_before).getTime(), wrongAt);
+    actor = ERIC;
+    const soon = taipei(3600e3);
+    const moved = await call('PUT', `/api/tasks/${B}/reschedule`, { not_before: soon });
+    assert.equal(moved.status, 200);
+    assert.equal(new Date(moved.body.not_before).getTime(), new Date(soon).getTime());
+    assert.equal(moved.body.too_early, true);
+    assert.equal((await listed(B)).too_early, true);
+    const cleared = await call('PUT', `/api/tasks/${B}/reschedule`, { not_before: null });
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.body.not_before, null);
+    assert.equal(cleared.body.too_early, false);
+    assert.equal((await row(B)).body.match(/\[time changed [^\]]* by Eric\]/g).length, 2);
+    // Free now: claimed at once. A claimed card's time is not the owner's to change.
+    assert.equal((await call('PUT', `/api/tasks/${B}/claim`, {})).status, 200);
+    const held = await call('PUT', `/api/tasks/${B}/reschedule`, { not_before: soon });
+    assert.equal(held.status, 409);
+    assert.equal((await row(B)).not_before, null);
+    // An auto card keeps its count when its time changes: a scheduled run works under its
+    // owner's account, and a reset here would let it defer the card forever.
+    await query(`UPDATE tasks SET status = 'open', claimed_by = NULL, auto = TRUE, defer_count = 2 WHERE id = $1`, [B]);
+    const kept = await call('PUT', `/api/tasks/${B}/reschedule`, { not_before: soon });
+    assert.equal(kept.status, 200);
+    assert.equal(kept.body.defer_count, 2);
+    assert.equal(kept.body.auto, true);
+    // A card the cap handed back: the owner changing its time takes it back, as a claim does,
+    // so the count starts over and the marker goes. `auto` stays off.
+    await query(`UPDATE tasks SET status = 'open', claimed_by = NULL, auto = FALSE, not_before = NULL,
+                   defer_count = ${MAX_DEFERS} WHERE id = $1`, [B]);
+    assert.equal((await listed(B)).needs_owner, true);
+    const decided = await call('PUT', `/api/tasks/${B}/reschedule`, { not_before: soon });
+    assert.equal(decided.body.defer_count, 0);
+    assert.equal(decided.body.needs_owner, false);
+    assert.equal(decided.body.auto, false);
+    await query("UPDATE tasks SET status = 'done', done_at = NOW() WHERE id = $1", [B]);
 
     // The init lookup, as written in src/routes/memory.js, runs and puts the waiting card last.
     const src = readFileSync(path.join(repoRoot, 'src', 'routes', 'memory.js'), 'utf8');

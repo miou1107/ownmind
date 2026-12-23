@@ -97,6 +97,7 @@ Claude Code 輸入框下方的 🟢／🔴 OM 按鈕（OM 是 OwnMind 的縮寫�
 | ownmind_task_claim | 領一張卡 |
 | ownmind_task_done | 做完回報結果 |
 | ownmind_task_drop | 做不完交回去，附原因 |
+| ownmind_task_reschedule | 卡片上「幾點後才能做」寫錯了，開卡的人改掉或清掉 |
 | ownmind_dismiss_notice | 關掉一則 OwnMind 提醒（每個工具都不再出現） |
 | ownmind_log_session | 記錄 session；帶 `lessons` 記下這次卡在哪、怎麼解、下次注意什麼（v1.31.0） |
 | ownmind_get_secret | 取得密鑰 |

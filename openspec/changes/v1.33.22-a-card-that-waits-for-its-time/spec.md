@@ -9,6 +9,10 @@ GIVEN `not_before` without an offset (`2026-12-18T11:00`), or not a time at all,
 or clock that does not exist as written (`2026-02-30`, `24:00`), or a year before 1970
 THEN 400 naming the expected form; nothing is written. A typo never rolls into another date.
 
+GIVEN a time past the end of year 9999 once read in UTC (`9999-12-31T23:59:59-08:00`)
+THEN 400 saying it is past the latest time OwnMind accepts, not the 500 Postgres gave it
+(PR #243 review). The same applies to `retry_at`.
+
 GIVEN no `not_before`
 THEN the card is stored with `not_before` NULL, as before.
 
@@ -41,6 +45,47 @@ GIVEN a done or reviewed card
 WHEN its owner or an admin reopens it
 THEN besides what reopening already clears, `not_before` goes to NULL and `defer_count` to 0:
 the cap counts one stretch of unattended retries, and the reopen ends it.
+
+## Changing the time (PR #243 review)
+
+A card written with the wrong time (the wrong year) could be taken by nobody, its owner
+included, so nobody could finish, hand back or close it either.
+
+GIVEN an open card
+WHEN the person who opened it calls `ownmind_task_reschedule({ id, not_before })`
+THEN in one UPDATE: `not_before` = the new time and a note
+`[time changed <now> by <name>] waits until <time>` appended to the body; `defer_count` is
+kept. The answer carries `not_before`, `defer_count`, `auto`, `too_early`, `needs_owner`.
+
+GIVEN `not_before` null or an empty string
+THEN the time is cleared, the note reads `... no longer waits; anyone can take it now`, and
+the card can be claimed at once.
+
+GIVEN a card the cap handed to its owner (`needs_owner`)
+WHEN its owner changes or clears its time
+THEN in the same UPDATE the count starts over and the mark goes, as on a claim: the owner
+has taken it back. `auto` stays off.
+
+GIVEN any other card, `auto` or not
+THEN its count is kept. A scheduled run works under its owner's account, so the server cannot
+tell the two apart; a reset on every change would let a run defer an `auto` card forever. The
+change itself is not counted as a deferral: the tool's description and the runner recipe, not
+the server, keep a run from postponing a card with it.
+
+GIVEN anyone other than the person who opened the card, an admin included
+THEN 403 `Only the person who opened card #<id> can change its time`; nothing changes.
+
+GIVEN a card that is not open (claimed, done, reviewed)
+THEN 409 naming its state; nothing changes. The holder of a claimed card defers it with
+`retry_at` instead.
+
+GIVEN a change refused although the card, read right after, is open (handed back between the
+two statements)
+THEN 409 `Card #<id> changed just now; change its time again`.
+
+GIVEN no `not_before` key at all, a time without an offset, past the limit, or not later
+than now
+THEN 400; nothing changes. A forgotten argument does not free the card.
 
 ## Listing
 
@@ -86,6 +131,23 @@ THEN the tool answer carries a notice in the person's words: until when it waits
 many times it was deferred, or that OwnMind stopped the AI taking it on its own and that
 whoever opened it, to go on, asks an AI in a conversation to take the card.
 
+GIVEN `ownmind_task_reschedule` succeeds
+THEN the tool answer carries a notice: the new time on the person's clock and that no AI
+takes the card before it, or that the time was removed and an AI can take the card now; and
+what is left for the person. A card that is not `auto`: no AI takes it on its own, so to have
+it done they ask an AI in a conversation to take it. An `auto` card with a new time: OwnMind
+does not move its run, so they ask an AI to move it. An `auto` card cleared: to have it done
+now, they ask an AI to take it.
+
+GIVEN the description of `ownmind_task_reschedule`
+THEN it says only the person who opened the card can call it, when (that person says the time
+is wrong, or the card can be worked now), never from a scheduled run, never to put off a card
+(that is a deferral, which counts), and to move a run scheduled for the old time.
+
+GIVEN the description of `ownmind_task_claim`
+THEN it says that when the person who opened the card says it can be worked now or its time is
+wrong, the time is changed or cleared with `ownmind_task_reschedule` first.
+
 ## Session-start context
 
 GIVEN a card with `too_early`
@@ -112,4 +174,5 @@ GIVEN the one-shot run of `docs/task-runner.md`
 THEN it claims the card by id; when refused as too early it schedules itself again at the time
 the refusal names; it works `auto` cards only (the cap applies to them alone) and hands any
 other card back without `retry_at`; after a deferral it moves itself to the new `not_before`,
-unless the answer says `needs_owner`.
+unless the answer says `needs_owner`. It never calls `ownmind_task_reschedule`: a card's time
+is for the person who opened it to change.

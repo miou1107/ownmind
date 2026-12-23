@@ -2,8 +2,8 @@ import { Router } from 'express';
 import { parseRowId } from '../utils/row-id.js';
 import { isAtLeast } from '../middleware/adminAuth.js';
 import {
-  normalizeTaskCreate, normalizeTaskDone, normalizeTaskDefer, claimNote, reopenNote, deferNote, deferLimitNote,
-  CLAIM_TTL_HOURS, TASK_STATUSES, MAX_DEFERS,
+  normalizeTaskCreate, normalizeTaskDone, normalizeTaskDefer, normalizeTaskReschedule, claimNote, reopenNote,
+  deferNote, deferLimitNote, rescheduleNote, CLAIM_TTL_HOURS, TASK_STATUSES, MAX_DEFERS,
 } from '../../shared/task-body.js';
 
 /**
@@ -18,6 +18,8 @@ import {
  *   PUT    /:id/done     finish the card I hold — with evidence (v1.33.0)
  *   PUT    /:id/drop     hand back the card I hold, with a reason; with retry_at, defer it
  *                         to that time (issue #242)
+ *   PUT    /:id/reschedule  change or clear the time an open card waits for — the person who
+ *                         opened it only (PR #243 review)
  *   PUT    /:id/review   close a done card (kept for older consoles; done is terminal now)
  *   PUT    /:id/reopen   send a done or reviewed card back to open — owner or admin (v1.33.0)
  *
@@ -286,6 +288,47 @@ export function createTasksRouter({ query, auth, logger = console }) {
     if (!row) return res.status(404).json({ error: 'Task not found' });
     return res.status(403).json({ error: 'Only the holder of a claimed task can defer it', status: row.status });
   }
+
+  /**
+   * PUT /:id/reschedule — PR #243 review. A card written with the wrong time (the wrong year)
+   * could be taken by nobody, its owner included, so nothing could finish or close it either.
+   * The person who opened it — not an admin, not anyone else — sets a new time or clears it,
+   * while the card is open. A card the cap handed back is taken back by this, as by a claim:
+   * its count starts over and the marker goes. Any other card keeps its count. A scheduled run
+   * works under its owner's account, so the server cannot tell the two apart, and a reset on
+   * every change would let a run defer an `auto` card forever.
+   */
+  router.put('/:id/reschedule', async (req, res) => {
+    try {
+      const n = normalizeTaskReschedule(req.body);
+      if (!n.ok) return res.status(400).json({ error: n.error });
+      const uid = req.user.id;
+      const note = rescheduleNote({ name: req.user.name, at: new Date(), until: n.not_before });
+      const r = await query(
+        `UPDATE tasks SET not_before = $3::timestamptz,
+                defer_count = CASE WHEN ${needsOwner('tasks')} THEN 0 ELSE defer_count END,
+                body = body || $4, updated_at = NOW()
+          WHERE id = $1 AND user_id = $2 AND status = 'open'
+          RETURNING id, project, title, status, auto, not_before, defer_count,
+                    ${tooEarly('tasks')} AS too_early, ${needsOwner('tasks')} AS needs_owner`,
+        [req.params.id, uid, n.not_before, note],
+      );
+      if (r.rows[0]) return res.json(r.rows[0]);
+      const row = await findVisible(req.params.id, uid);
+      if (!row) return res.status(404).json({ error: 'Task not found' });
+      if (row.user_id !== uid) {
+        return res.status(403).json({ error: `Only the person who opened card #${row.id} can change its time` });
+      }
+      if (row.status === 'open') {
+        // Refused, yet open when read: it was handed back between the two statements.
+        return res.status(409).json({ error: `Card #${row.id} changed just now; change its time again`, status: row.status });
+      }
+      return res.status(409).json({ error: `Card #${row.id} is ${row.status}; only an open card's time can be changed`, status: row.status });
+    } catch (err) {
+      logger.error('task reschedule failed', { error: err.message });
+      res.status(500).json({ error: 'Failed to change the task time' });
+    }
+  });
 
   router.put('/:id/review', async (req, res) => {
     try {

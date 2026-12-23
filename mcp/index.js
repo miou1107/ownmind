@@ -16,7 +16,7 @@ import { logEvent } from "./ownmind-log.js";
 import { composeToolResponse } from "./lib/compose-tool-response.js";
 import { isNetworkError, readMemoryCache, readHookInitPayload, writeMemoryCache, localSearch, findCachedMemory, enqueueOperation, readQueue, replayQueue, formatCacheAge } from './offline.js';
 import { runMemorySearch } from './lib/memory-search.js';
-import { runKeepingAction, saveNotice, assertEvidence, taskDoneNotice, taskDeferNotice } from './lib/memory-keeping.js';
+import { runKeepingAction, saveNotice, assertEvidence, taskDoneNotice, taskDeferNotice, taskRescheduleNotice } from './lib/memory-keeping.js';
 import { appendCompliance, readComplianceEvents } from '../shared/compliance.js';
 import { RULE_FULL_LAYER_SYNC, getEventDisplayName } from '../shared/lint-event-types.js';
 import { shouldRetryForSyncToken, applyNewToken } from './lib/sync-token-retry.js';
@@ -286,6 +286,7 @@ const TYPE_MAP = {
   ownmind_task_claim: 'Task card claimed',
   ownmind_task_done: 'Task card finished',
   ownmind_task_drop: 'Task card handed back',
+  ownmind_task_reschedule: 'Task card time changed',
   ownmind_task_reopen: 'Task card reopened',
   ownmind_bug_report_status: 'Bug report status recorded',
   ownmind_dismiss_notice: 'Notice turned off',
@@ -908,7 +909,7 @@ const TOOLS = [
   },
   {
     name: "ownmind_task_claim",
-    description: "Take a task card for this session. Refused when someone else holds it, and refused before the card's not_before (the error says until when). A card held by this person from another conversation moves to this one. A claim older than 24 hours is handed back by the server.",
+    description: "Take a task card for this session. Refused when someone else holds it, and refused before the card's not_before (the error says until when). If the person who opened the card says it can be worked now, or that its time is wrong, change or clear that time with ownmind_task_reschedule first (only that person can); a scheduled run never does. A card held by this person from another conversation moves to this one. A claim older than 24 hours is handed back by the server.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "number", description: "Card id" } },
@@ -940,6 +941,20 @@ const TOOLS = [
         retry_at: { type: "string", description: "(optional) When to try again: ISO 8601 with the person's offset, e.g. 2026-12-19T11:00:00+08:00, later than now. Defers the card to that time" },
       },
       required: ["id", "reason"],
+    },
+  },
+  // PR #243 review: a card written with the wrong time could be taken by nobody, its owner
+  // included. Its owner changes or clears that time; the server refuses everyone else.
+  {
+    name: "ownmind_task_reschedule",
+    description: "Change or clear the time a task card waits for (its not_before). Only the person who opened the card can, and only while it is open; anyone else is refused. Use it when that person says, in this conversation, that the time on the card is wrong (the wrong year, a typo) or that it can be worked now. Never from a scheduled run, and never to put off a card you cannot finish: that is ownmind_task_drop with retry_at, which counts toward the limit on deferrals. OwnMind keeps no schedule: if a run was scheduled for the card's old time, move that run to the new time. Relay the returned notice.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "number", description: "Card id" },
+        not_before: { type: "string", description: "The new time: ISO 8601 with the person's offset, e.g. 2026-12-18T11:00:00+08:00, later than now. An empty string clears it, so the card can be taken now" },
+      },
+      required: ["id", "not_before"],
     },
   },
   {
@@ -1659,6 +1674,16 @@ async function handleTool(name, args) {
       logEvent('task_drop', { id: args.id, deferred: Boolean(args.retry_at) });
       // Issue #242: a deferral says until when, or that the card now waits for its owner.
       const notice = taskDeferNotice(data);
+      return notice ? { ...data, notice } : data;
+    }
+
+    case "ownmind_task_reschedule": {
+      // An empty string clears the time; the server reads it as null.
+      const data = await callApi("PUT", `/api/tasks/${encodeURIComponent(String(args.id))}/reschedule`, {
+        not_before: args.not_before === '' ? null : args.not_before, sync_token: currentSyncToken,
+      });
+      logEvent('task_reschedule', { id: args.id, cleared: !args.not_before });
+      const notice = taskRescheduleNotice(data);
       return notice ? { ...data, notice } : data;
     }
 

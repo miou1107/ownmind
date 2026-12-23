@@ -21,12 +21,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  normalizeTaskCreate, normalizeTaskDefer, parseTaskTime, deferNote, deferLimitNote, MAX_DEFERS,
+  normalizeTaskCreate, normalizeTaskDefer, normalizeTaskReschedule, parseTaskTime, deferNote, deferLimitNote,
+  MAX_DEFERS,
 } from '../shared/task-body.js';
 import { createTasksRouter } from '../src/routes/tasks.js';
 import { renderSessionContext } from '../hooks/lib/render-session-context.js';
 import { fetchProjectTasks } from '../hooks/lib/fetch-project-tasks.js';
-import { taskDeferNotice } from '../mcp/lib/memory-keeping.js';
+import { taskDeferNotice, taskRescheduleNotice } from '../mcp/lib/memory-keeping.js';
 import { cardMarker } from '../client/src/pages/Portal/tasks-vm.js';
 
 const repoRoot = join(fileURLToPath(import.meta.url), '..', '..');
@@ -62,6 +63,19 @@ describe('parseTaskTime — a time with its offset, or nothing', () => {
       assert.match(r.error, /^not_before must be a time with its offset, e\.g\. 2026-12-18T11:00:00\+08:00$/);
     }
   });
+
+  it('refuses a time past the end of year 9999 in UTC, and says that is the limit (PR #243 review)', () => {
+    // 9999-12-31T23:59:59-08:00 is 10000-01-01 in UTC. toISOString writes that year as
+    // +010000, which Postgres cannot read, so it reached the INSERT and came back as a 500.
+    for (const field of ['not_before', 'retry_at']) {
+      const r = parseTaskTime('9999-12-31T23:59:59-08:00', field);
+      assert.equal(r.ok, false);
+      assert.equal(r.error, `${field} is past the end of year 9999 in UTC, the latest time OwnMind accepts`);
+    }
+    // The last instants of 9999 are inside the limit, fractions of a second included.
+    assert.deepEqual(parseTaskTime('9999-12-31T23:59:59Z', 'not_before'), { ok: true, value: '9999-12-31T23:59:59.000Z' });
+    assert.deepEqual(parseTaskTime('9999-12-31T23:59:59.5Z', 'not_before'), { ok: true, value: '9999-12-31T23:59:59.500Z' });
+  });
 });
 
 describe('normalizeTaskCreate — not_before', () => {
@@ -95,6 +109,28 @@ describe('normalizeTaskDefer — retry_at', () => {
     const bare = normalizeTaskDefer({ retry_at: '2026-12-19T11:00' }, now);
     assert.equal(bare.ok, false);
     assert.match(bare.error, /^retry_at must be a time with its offset/);
+  });
+});
+
+describe('normalizeTaskReschedule — the new time, or none (PR #243 review)', () => {
+  const NOW = new Date('2026-12-18T00:00:00Z');
+
+  it('a future time is the new time; null or an empty string clears it', () => {
+    assert.deepEqual(normalizeTaskReschedule({ not_before: FUTURE }, NOW), { ok: true, not_before: FUTURE_ISO });
+    for (const v of [null, '']) assert.deepEqual(normalizeTaskReschedule({ not_before: v }, NOW), { ok: true, not_before: null });
+  });
+
+  it('a call that names no time at all is refused, so a forgotten argument does not free the card', () => {
+    const r = normalizeTaskReschedule({}, NOW);
+    assert.equal(r.ok, false);
+    assert.equal(r.error, 'not_before is required: the new time with its offset, or null to clear it');
+  });
+
+  it('a time not later than now, a time without an offset, or past the limit is refused', () => {
+    assert.equal(normalizeTaskReschedule({ not_before: '2026-12-17T11:00:00+08:00' }, NOW).error,
+      'not_before must be later than now; pass null to clear it');
+    assert.equal(normalizeTaskReschedule({ not_before: '2026-12-18T11:00' }, NOW).ok, false);
+    assert.equal(normalizeTaskReschedule({ not_before: '9999-12-31T23:59:59-08:00' }, NOW).ok, false);
   });
 });
 
@@ -173,6 +209,14 @@ describe('POST /api/tasks — not_before is stored', () => {
     assert.equal(r.status, 400);
     assert.equal(q.calls.length, 0);
   });
+
+  it('a time past the limit is a 400 naming the limit, not a 500 from the database', async () => {
+    const q = scriptedQuery([]);
+    const r = await request(buildApp(q), 'POST', '/api/tasks', { project: 'daas', title: 'T', not_before: '9999-12-31T23:59:59-08:00' });
+    assert.equal(r.status, 400);
+    assert.equal(r.body.error, 'not_before is past the end of year 9999 in UTC, the latest time OwnMind accepts');
+    assert.equal(q.calls.length, 0);
+  });
 });
 
 describe('PUT /api/tasks/:id/claim — not before its time', () => {
@@ -214,6 +258,80 @@ describe('PUT /api/tasks/:id/reopen — a reopened card starts its deferrals ove
     const r = await request(buildApp(q), 'PUT', '/api/tasks/12/reopen', { note: 'the check was wrong' });
     assert.equal(r.status, 200);
     assert.match(q.calls[1].text, /UPDATE tasks SET status = 'open'[^;]*not_before = NULL, defer_count = 0/);
+  });
+});
+
+describe('PUT /api/tasks/:id/reschedule — the person who opened the card changes its time (PR #243 review)', () => {
+  it('one UPDATE, by the owner, on an open card: the new time and a note', async () => {
+    const q = scriptedQuery([[{ id: 12, status: 'open', not_before: FUTURE_ISO, defer_count: 0, too_early: true, needs_owner: false }]]);
+    const r = await request(buildApp(q), 'PUT', '/api/tasks/12/reschedule', { not_before: FUTURE });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.not_before, FUTURE_ISO);
+    assert.equal(q.calls.length, 1);
+    const { text, values } = q.calls[0];
+    assert.match(text, /UPDATE tasks SET not_before = \$3::timestamptz,[^;]*body = body \|\| \$4, updated_at = NOW\(\)/);
+    assert.match(text, /WHERE id = \$1 AND user_id = \$2 AND status = 'open'/);
+    assert.match(text, /RETURNING[^;]*not_before[^;]*too_early[^;]*needs_owner/);
+    assert.deepEqual(values.slice(0, 3), ['12', 2, FUTURE_ISO]);
+    assert.ok(values[3].startsWith('\n\n[time changed '), values[3]);
+    assert.ok(values[3].endsWith(` by Eric] waits until ${FUTURE_ISO}`), values[3]);
+  });
+
+  it('only a card the cap handed back starts its count over; any other keeps it, so a run cannot reset the cap', async () => {
+    // A scheduled run works under its owner's account: the server cannot tell the two apart,
+    // and a reset on every change would let a run defer an auto card forever.
+    const q = scriptedQuery([[{ id: 12, status: 'open' }]]);
+    await request(buildApp(q), 'PUT', '/api/tasks/12/reschedule', { not_before: FUTURE });
+    assert.match(q.calls[0].text, new RegExp(`defer_count = CASE WHEN \\(tasks\\.status = 'open' AND tasks\\.auto = FALSE AND tasks\\.not_before IS NULL AND tasks\\.defer_count >= ${MAX_DEFERS}\\) THEN 0 ELSE defer_count END`));
+    assert.doesNotMatch(q.calls[0].text, /defer_count = 0,/);
+  });
+
+  it('null clears the time', async () => {
+    const q = scriptedQuery([[{ id: 12, status: 'open', not_before: null, defer_count: 0, too_early: false, needs_owner: false }]]);
+    const r = await request(buildApp(q), 'PUT', '/api/tasks/12/reschedule', { not_before: null });
+    assert.equal(r.status, 200);
+    assert.equal(q.calls[0].values[2], null);
+    assert.ok(q.calls[0].values[3].endsWith(' by Eric] no longer waits; anyone can take it now'), q.calls[0].values[3]);
+  });
+
+  it('anyone else who can see the card is refused: the UPDATE names the owner, and the answer says who may', async () => {
+    const q = scriptedQuery([[], [{ ...OPEN, user_id: 3, not_before: FUTURE_ISO, too_early: true }]]);
+    const r = await request(buildApp(q), 'PUT', '/api/tasks/12/reschedule', { not_before: null });
+    assert.equal(r.status, 403);
+    assert.equal(r.body.error, 'Only the person who opened card #12 can change its time');
+    assert.equal(q.calls.filter((c) => /^\s*UPDATE/.test(c.text)).length, 1);
+  });
+
+  it('an admin who did not open it is refused too', async () => {
+    const q = scriptedQuery([[], [{ ...OPEN, user_id: 3 }]]);
+    const r = await request(buildApp(q, { id: 2, name: 'Vin', role: 'admin' }), 'PUT', '/api/tasks/12/reschedule', { not_before: null });
+    assert.equal(r.status, 403);
+  });
+
+  it('a card that was open again by the time it is read changed just now: try again, not "only an open card"', async () => {
+    const q = scriptedQuery([[], [{ ...OPEN, status: 'open' }]]);
+    const r = await request(buildApp(q), 'PUT', '/api/tasks/12/reschedule', { not_before: FUTURE });
+    assert.equal(r.status, 409);
+    assert.equal(r.body.error, 'Card #12 changed just now; change its time again');
+  });
+
+  it('a card that is not open is 409 naming its state; one the caller may not see is 404', async () => {
+    let q = scriptedQuery([[], [{ ...OPEN, status: 'claimed' }]]);
+    let r = await request(buildApp(q), 'PUT', '/api/tasks/12/reschedule', { not_before: FUTURE });
+    assert.equal(r.status, 409);
+    assert.equal(r.body.error, "Card #12 is claimed; only an open card's time can be changed");
+    q = scriptedQuery([[], []]);
+    r = await request(buildApp(q), 'PUT', '/api/tasks/12/reschedule', { not_before: FUTURE });
+    assert.equal(r.status, 404);
+  });
+
+  it('a bad or missing time is refused before the database', async () => {
+    for (const body of [{}, { not_before: '2026-12-18T11:00' }, { not_before: '2000-01-01T00:00:00Z' }]) {
+      const q = scriptedQuery([]);
+      const r = await request(buildApp(q), 'PUT', '/api/tasks/12/reschedule', body);
+      assert.equal(r.status, 400, JSON.stringify(body));
+      assert.equal(q.calls.length, 0);
+    }
   });
 });
 
@@ -344,6 +462,23 @@ describe('the MCP side', () => {
     assert.match(handler, /taskDeferNotice\(/);
   });
 
+  it('reschedule: the owner\'s tool, never a way past a card\'s time on a run (PR #243 review)', () => {
+    const def = tool('ownmind_task_reschedule');
+    assert.match(def, /not_before: \{ type: "string"/);
+    assert.match(def, /required: \["id", "not_before"\]/);
+    assert.match(def, /only the person who opened the card/i);
+    assert.match(def, /never from a scheduled run/i);
+    assert.match(def, /never to put off a card/i);
+    assert.match(def, /move that run to the new time/i);
+    // The person who opened a card asks for it now: the claim's description points the way.
+    assert.match(tool('ownmind_task_claim'), /ownmind_task_reschedule/);
+    const handler = src.slice(src.indexOf('case "ownmind_task_reschedule"'), src.indexOf('case "ownmind_bug_report_status"'));
+    assert.match(handler, /\/reschedule`/);
+    assert.match(handler, /not_before: args\.not_before === '' \? null : args\.not_before/);
+    assert.match(handler, /taskRescheduleNotice\(/);
+    assert.match(src, /ownmind_task_reschedule: 'Task card time changed'/);
+  });
+
   it('nothing yet tells the AI to write such a card unasked — the trial is DaaS only (part 2)', () => {
     assert.doesNotMatch(tool('ownmind_task_create'), /without being asked|on your own/i);
   });
@@ -363,6 +498,30 @@ describe('taskDeferNotice — what the person is told', () => {
   it('a plain drop has nothing to add', () => {
     assert.equal(taskDeferNotice({ id: 12, status: 'open' }), null);
     assert.equal(taskDeferNotice(null), null);
+  });
+});
+
+describe('taskRescheduleNotice — what the person is told, and what is left for them to do', () => {
+  it('an auto card with a new time: OwnMind does not move its run, so the AI is to', () => {
+    assert.equal(taskRescheduleNotice({ id: 12, auto: true, not_before: FUTURE_ISO }),
+      'OwnMind 已經把卡片 #12 改成 2099-12-18 11:00 以後才能做，這之前 AI 領不到這張卡。OwnMind 不會幫你改這張卡的排程，有排程的話，請 AI 改到 2099-12-18 11:00');
+  });
+
+  it('a card nobody runs unattended, with a new time: no AI takes it on its own then either', () => {
+    assert.equal(taskRescheduleNotice({ id: 12, auto: false, not_before: FUTURE_ISO }),
+      'OwnMind 已經把卡片 #12 改成 2099-12-18 11:00 以後才能做，這之前 AI 領不到這張卡。時間到了不會有 AI 自己來做，要做就在對話裡叫 AI 接卡片 #12');
+  });
+
+  it('cleared: an AI can take it now, and how to have it done now', () => {
+    assert.equal(taskRescheduleNotice({ id: 12, auto: true, not_before: null }),
+      'OwnMind 已經拿掉卡片 #12 的等待時間，AI 現在就能接這張卡。要馬上做，就在對話裡叫 AI 接卡片 #12');
+    assert.equal(taskRescheduleNotice({ id: 12, auto: false, not_before: null }),
+      'OwnMind 已經拿掉卡片 #12 的等待時間，AI 現在就能接這張卡。不會有 AI 自己來做，要做就在對話裡叫 AI 接卡片 #12');
+  });
+
+  it('nothing to say about an answer that is not a card', () => {
+    assert.equal(taskRescheduleNotice(null), null);
+    assert.equal(taskRescheduleNotice({ error: 'x' }), null);
   });
 });
 
@@ -451,5 +610,14 @@ describe('docs/task-runner.md — a card that waits for its time', () => {
     const section = doc.slice(doc.indexOf('## A card that waits for its time'), doc.indexOf('## What the person does')).replace(/\s+/g, ' ');
     assert.doesNotMatch(section, /another run is already scheduled/);
     assert.match(section, /schedule this same prompt once more at the time the refusal names/);
+  });
+
+  it('only the person who opened a card changes its time, and a run never does (PR #243 review)', () => {
+    const doc = read('docs/task-runner.md');
+    const section = doc.slice(doc.indexOf('## A card that waits for its time'), doc.indexOf('## What the person does')).replace(/\s+/g, ' ');
+    assert.match(section, /ownmind_task_reschedule/);
+    assert.match(section, /Never call ownmind_task_reschedule/);
+    assert.match(section, /moves the card's one-shot run to the new time/);
+    assert.match(section, /an `auto` card keeps its count/);
   });
 });

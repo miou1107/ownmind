@@ -15,6 +15,12 @@
 - [x] `docs/task-runner.md` — a card that waits for its time
 - [x] tests first: `tests/tasks.test.js`, `tests/task-not-before.test.js`,
       `tests/task-not-before-real-db.test.js` (real Postgres)
+- [x] PR #243 review: `parseTaskTime` refuses a time past 9999-12-31T23:59:59Z in UTC with a
+      400 naming the limit (was a 500); `normalizeTaskReschedule`, `rescheduleNote`,
+      `PUT /:id/reschedule` (the person who opened an open card only), `ownmind_task_reschedule`
+      with `taskRescheduleNotice`, `docs/task-runner.md` (a run never calls it),
+      `docs/setup-claude-code.md` tool table; tests first in `tests/task-not-before.test.js`
+      and `tests/task-not-before-real-db.test.js`
 - [x] CHANGELOG, FILELIST (未發版)
 - [ ] Deploy: migration 037 runs at start. Vin's call.
 
