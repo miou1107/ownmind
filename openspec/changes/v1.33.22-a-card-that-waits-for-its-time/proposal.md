@@ -25,10 +25,13 @@ the next run takes it again straight away.
    card. Without `retry_at` drop behaves as before.
 3. **A cap on unattended deferral.** An `auto` card deferred `MAX_DEFERS` (3) times is not
    deferred a fourth time: it goes back to open with no `not_before` and `auto` turned off,
-   so no unattended run takes it again, and it is marked `needs_owner` in every list until a
-   person takes it (the claim clears the mark). A card that is not `auto` has a person in the
-   loop already and is not capped, which is why the runner recipe works `auto` cards only:
-   the claim answer carries `auto`, and the run hands any other card back.
+   so no unattended run takes it again, and it is marked `needs_owner` in every list until
+   its owner changes or clears its time, whoever takes it defers it to a time (no cap applies
+   to a card not marked `auto`), or it is closed. A claim does not clear the mark (PR #243
+   review): a card taken and handed straight back is marked again. A card that is
+   not `auto` has a person in the loop already and is not capped, which is why the runner
+   recipe works `auto` cards only: a run claims with `scheduled_run: true`, and the server
+   refuses it any other card.
 4. **Lists say it.** Every list carries `not_before`, `defer_count`, `too_early` and
    `needs_owner`, decided by the database clock. Open cards that can be taken now sort
    before cards that are still waiting. The session-start Task cards block prints
@@ -42,6 +45,12 @@ the next run takes it again straight away.
    `ownmind_task_reschedule` (`PUT /api/tasks/:id/reschedule`) lets the person who opened
    an open card change its `not_before` or clear it; everyone else is refused. And a time
    past 9999-12-31T23:59:59Z in UTC is now a 400 naming the limit instead of a 500.
+
+7. **A scheduled run says so** (PR #243 review). Two runs under one account both took the
+   same card, since a claim by the same person from another session moves the claim.
+   `ownmind_task_claim` takes `scheduled_run: true`: then only an open `auto` card nobody
+   holds is taken. A conversation's claim is unchanged. An older client does not send it, so
+   the runner recipe keeps "hand back a card whose `auto` is false" as a second guard.
 
 ## What does not change
 
@@ -70,10 +79,11 @@ the next run takes it again straight away.
 - Changing a card's time (PR #243 review): the person who opened it only, as Vin asked; an
   admin is refused too. Only while the card is open: a holder defers with `retry_at`. A
   call must name the new time or `null`, so a forgotten argument does not free the card, and
-  a new time must be later than now (clearing is how a card is freed now). A card the cap
-  handed back starts its count over and loses its mark, as when a person claims it; any other
-  card keeps its count. Scheduled runs work under their owner's account, so a reset on every
-  change would let a run defer an `auto` card forever. The change is not counted as a
+  a new time must be later than now (clearing is how a card is freed now). A card not marked
+  `auto` starts its count over, so a card the cap handed back loses its mark and an ordinary
+  card deferred 3 times is not marked once its time is cleared; an `auto` card keeps its
+  count, as Vin agreed. Scheduled runs work under their owner's account, so a reset there
+  would let a run defer an `auto` card forever. The change is not counted as a
   deferral either, so a run that ignored the tool's description could still postpone a card
   this way: the server cannot tell the run from the owner, and the description and the
   runner recipe are what stop it. It is done by asking an AI in a conversation; the console

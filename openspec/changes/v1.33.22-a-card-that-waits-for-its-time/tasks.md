@@ -21,6 +21,12 @@
       with `taskRescheduleNotice`, `docs/task-runner.md` (a run never calls it),
       `docs/setup-claude-code.md` tool table; tests first in `tests/task-not-before.test.js`
       and `tests/task-not-before-real-db.test.js`
+- [x] PR #243 second review: a claim leaves `defer_count` alone, so a card waiting for its
+      owner keeps its mark when handed back; `scheduled_run: true` on the claim takes only an
+      open `auto` card nobody holds (`ownmind_task_claim`, both prompts of
+      `docs/task-runner.md`); changing the time of a card not marked `auto` starts its count
+      over; tests first in `tests/task-not-before.test.js` and
+      `tests/task-not-before-real-db.test.js`
 - [x] CHANGELOG, FILELIST (未發版)
 - [ ] Deploy: migration 037 runs at start. Vin's call.
 

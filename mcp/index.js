@@ -909,10 +909,13 @@ const TOOLS = [
   },
   {
     name: "ownmind_task_claim",
-    description: "Take a task card for this session. Refused when someone else holds it, and refused before the card's not_before (the error says until when). If the person who opened the card says it can be worked now, or that its time is wrong, change or clear that time with ownmind_task_reschedule first (only that person can); a scheduled run never does. A card held by this person from another conversation moves to this one. A claim older than 24 hours is handed back by the server.",
+    description: "Take a task card for this session. Refused when someone else holds it, and refused before the card's not_before (the error says until when). If the person who opened the card says it can be worked now, or that its time is wrong, change or clear that time with ownmind_task_reschedule first (only that person can); a scheduled run never does. A card held by this person from another conversation moves to this one. A scheduled run passes scheduled_run: true: it then takes only an open card marked auto that nobody holds, and stops when refused. A claim older than 24 hours is handed back by the server.",
     inputSchema: {
       type: "object",
-      properties: { id: { type: "number", description: "Card id" } },
+      properties: {
+        id: { type: "number", description: "Card id" },
+        scheduled_run: { type: "boolean", description: "true only when this session is a scheduled run with nobody in the conversation. Refused then unless the card is open, marked auto and held by nobody, this person's other sessions included" },
+      },
       required: ["id"],
     },
   },
@@ -1646,12 +1649,16 @@ async function handleTool(name, args) {
     }
 
     case "ownmind_task_claim": {
+      const scheduledRun = args.scheduled_run === true || args.scheduled_run === 'true';
       const data = await callApi("PUT", `/api/tasks/${encodeURIComponent(String(args.id))}/claim`, {
         tool: CLIENT_TOOL,
         session_id: sessionStartTime ? String(sessionStartTime) : '',
+        // PR #243 review: two runs under one account must not both take a card. "true" as text
+        // counts too: read as false, a run would fall back to a conversation's claim.
+        scheduled_run: scheduledRun,
         sync_token: currentSyncToken,
       });
-      logEvent('task_claim', { id: args.id });
+      logEvent('task_claim', { id: args.id, scheduled_run: scheduledRun });
       return data;
     }
 

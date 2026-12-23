@@ -14,7 +14,8 @@ import {
  *                              ?mine=true  cards the caller owns or holds, not yet closed
  *                              ?mine=true&closed=month  the caller's cards closed this month
  *                              ?all=true   admin+: every non-private card, any status
- *   PUT    /:id/claim    take an open card (or move my own claim to this session)
+ *   PUT    /:id/claim    take an open card (or move my own claim to this session); with
+ *                         scheduled_run, only a free `auto` card (PR #243 review)
  *   PUT    /:id/done     finish the card I hold — with evidence (v1.33.0)
  *   PUT    /:id/drop     hand back the card I hold, with a reason; with retry_at, defer it
  *                         to that time (issue #242)
@@ -48,7 +49,12 @@ function visibleWhere(alias, slot) {
  *   too_early   — open, and its not_before has not come
  *   needs_owner — an `auto` card the cap handed back: open, `auto` off, no not_before, deferred
  *                 MAX_DEFERS times. Only the cap writes that combination (a deferral always
- *                 sets not_before), and a claim clears it: a person has taken the card.
+ *                 sets not_before, and changing the time of a card not marked `auto` starts its
+ *                 count over). It goes when its owner changes or clears its time, when whoever
+ *                 takes it defers it to a time (a person's choice: no cap applies to a card not
+ *                 marked `auto`), or when it is closed. A claim does not clear it (PR #243
+ *                 review): a run that took the card and handed it straight back used to wipe
+ *                 the mark, and the owner was never told.
  */
 export function tooEarly(a) {
   return `(${a}.status = 'open' AND ${a}.not_before IS NOT NULL AND ${a}.not_before > NOW())`;
@@ -170,22 +176,33 @@ export function createTasksRouter({ query, auth, logger = console }) {
       const uid = req.user.id;
       const tool = typeof req.body?.tool === 'string' ? req.body.tool.slice(0, 100) : null;
       const session = typeof req.body?.session_id === 'string' ? req.body.session_id.slice(0, 100) : null;
+      // PR #243 review: a scheduled run says so. Two runs work under one account, so "already
+      // mine from another session" would let the second move the first one's claim to itself
+      // and work the card too; a run takes only an open `auto` card nobody holds. A person in a
+      // conversation (no scheduled_run) still moves their own claim here.
+      const scheduled = req.body?.scheduled_run === true;
       // One statement decides: open and its time has come (issue #242), or already mine from
       // another session. A check before the UPDATE would leave a window; this leaves none.
-      // Taking a card the cap handed to its owner clears the marker (the count restarts), and
-      // the answer carries `auto`, so a scheduled run can stop on a card nobody marked for it.
+      // The count is left alone, so a card the cap handed to its owner keeps its mark when it is
+      // handed straight back (PR #243 review); the answer still carries `auto`.
+      const free = `(status = 'open' AND (not_before IS NULL OR not_before <= NOW()))`;
+      const takeable = scheduled ? `(${free} AND auto = TRUE)` : `(${free} OR (status = 'claimed' AND claimed_by = $2))`;
       const r = await query(
         `UPDATE tasks SET status = 'claimed', claimed_by = $2, claimed_tool = $3, claimed_session = $4,
-                claimed_at = NOW(), updated_at = NOW(),
-                defer_count = CASE WHEN ${needsOwner('tasks')} THEN 0 ELSE defer_count END
+                claimed_at = NOW(), updated_at = NOW()
           WHERE id = $1 AND ${visibleWhere('tasks', '$2')}
-            AND ((status = 'open' AND (not_before IS NULL OR not_before <= NOW())) OR (status = 'claimed' AND claimed_by = $2))
+            AND ${takeable}
           RETURNING id, project, title, status, auto, not_before, defer_count, claimed_by, claimed_at, claimed_session`,
         [req.params.id, uid, tool, session],
       );
       if (r.rows[0]) return res.json(r.rows[0]);
       const row = await findVisible(req.params.id, uid);
       if (!row) return res.status(404).json({ error: 'Task not found' });
+      if (scheduled && row.auto !== true) {
+        // Before its time is looked at: a run told "waits until" would schedule itself again
+        // for a card it may never take.
+        return res.status(409).json({ error: `Card #${row.id} is not marked auto; a scheduled run never takes it`, auto: false });
+      }
       if (row.status === 'open' && row.too_early === true) {
         // The time goes into `error` itself, for the same reason as the holder's name below.
         const at = new Date(row.not_before);
@@ -293,10 +310,11 @@ export function createTasksRouter({ query, auth, logger = console }) {
    * PUT /:id/reschedule — PR #243 review. A card written with the wrong time (the wrong year)
    * could be taken by nobody, its owner included, so nothing could finish or close it either.
    * The person who opened it — not an admin, not anyone else — sets a new time or clears it,
-   * while the card is open. A card the cap handed back is taken back by this, as by a claim:
-   * its count starts over and the marker goes. Any other card keeps its count. A scheduled run
-   * works under its owner's account, so the server cannot tell the two apart, and a reset on
-   * every change would let a run defer an `auto` card forever.
+   * while the card is open. A card not marked `auto` has no cap, so its count only decides the
+   * needs_owner mark: it starts over, and a card the cap handed back loses its mark, while an
+   * ordinary card deferred 3 times is no longer marked once its time is cleared. An `auto` card
+   * keeps its count: a scheduled run works under its owner's account, so the server cannot tell
+   * the two apart, and a reset here would let a run defer it forever.
    */
   router.put('/:id/reschedule', async (req, res) => {
     try {
@@ -306,7 +324,7 @@ export function createTasksRouter({ query, auth, logger = console }) {
       const note = rescheduleNote({ name: req.user.name, at: new Date(), until: n.not_before });
       const r = await query(
         `UPDATE tasks SET not_before = $3::timestamptz,
-                defer_count = CASE WHEN ${needsOwner('tasks')} THEN 0 ELSE defer_count END,
+                defer_count = CASE WHEN auto THEN defer_count ELSE 0 END,
                 body = body || $4, updated_at = NOW()
           WHERE id = $1 AND user_id = $2 AND status = 'open'
           RETURNING id, project, title, status, auto, not_before, defer_count,

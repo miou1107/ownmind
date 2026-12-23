@@ -129,15 +129,26 @@ test('task cards that wait for their time, against a real database', async (t) =
     assert.equal((await listed(A)).needs_owner, true);
     assert.equal((await listed(A)).too_early, false);
 
-    // A person takes it: the marker goes, and the card is not auto, so a person's deferral is
-    // not capped — and a plain drop afterwards does not bring the marker back.
+    // PR #243 review: a scheduled run is refused this card by name. A claim that does take it
+    // (a person, or a run that left scheduled_run out) leaves the count alone, so handing it
+    // straight back keeps the mark: its owner still sees that the card waits for them.
+    const byRun = await call('PUT', `/api/tasks/${A}/claim`, { session_id: 'run', scheduled_run: true });
+    assert.equal(byRun.status, 409);
+    assert.equal(byRun.body.error, `Card #${A} is not marked auto; a scheduled run never takes it`);
+    assert.equal((await row(A)).status, 'open');
     const taken = await call('PUT', `/api/tasks/${A}/claim`, {});
     assert.equal(taken.status, 200);
     assert.equal(taken.body.auto, false);
-    assert.equal((await row(A)).defer_count, 0);
+    assert.equal(taken.body.defer_count, MAX_DEFERS);
+    assert.equal((await call('PUT', `/api/tasks/${A}/drop`, { reason: 'not marked for unattended work' })).status, 200);
+    assert.equal((await listed(A)).needs_owner, true);
+
+    // The card is not auto, so a person's deferral is not capped, and choosing a time is that
+    // person's decision: the mark goes, and a plain drop afterwards does not bring it back.
+    assert.equal((await call('PUT', `/api/tasks/${A}/claim`, {})).status, 200);
     const personal = await call('PUT', `/api/tasks/${A}/drop`, { reason: 'I will look tomorrow', retry_at: taipei(24 * 3600e3) });
     assert.notEqual(personal.body.not_before, null);
-    assert.equal(personal.body.defer_count, 1);
+    assert.equal(personal.body.defer_count, MAX_DEFERS + 1);
     assert.equal(personal.body.needs_owner, false);
     await timeCome();
     await call('PUT', `/api/tasks/${A}/claim`, {});
@@ -153,6 +164,8 @@ test('task cards that wait for their time, against a real database', async (t) =
     // A retry_at in the past is refused and the card stays with its holder.
     await call('PUT', `/api/tasks/${A}/claim`, {});
     assert.equal((await call('PUT', `/api/tasks/${A}/drop`, { reason: 'x', retry_at: '2000-01-01T00:00:00Z' })).status, 400);
+    // So is one past the limit: year 10000 once read in UTC, which Postgres answered with a 500.
+    assert.equal((await call('PUT', `/api/tasks/${A}/drop`, { reason: 'x', retry_at: '9999-12-31T23:59:59-08:00' })).status, 400);
     assert.equal((await row(A)).status, 'claimed');
 
     // An auto card deferred to the cap, then closed, then reopened by its owner: the next
@@ -210,8 +223,8 @@ test('task cards that wait for their time, against a real database', async (t) =
     assert.equal(kept.status, 200);
     assert.equal(kept.body.defer_count, 2);
     assert.equal(kept.body.auto, true);
-    // A card the cap handed back: the owner changing its time takes it back, as a claim does,
-    // so the count starts over and the marker goes. `auto` stays off.
+    // A card the cap handed back: the owner changing its time takes it back, so the count
+    // starts over and the marker goes. `auto` stays off.
     await query(`UPDATE tasks SET status = 'open', claimed_by = NULL, auto = FALSE, not_before = NULL,
                    defer_count = ${MAX_DEFERS} WHERE id = $1`, [B]);
     assert.equal((await listed(B)).needs_owner, true);
@@ -220,6 +233,50 @@ test('task cards that wait for their time, against a real database', async (t) =
     assert.equal(decided.body.needs_owner, false);
     assert.equal(decided.body.auto, false);
     await query("UPDATE tasks SET status = 'done', done_at = NOW() WHERE id = $1", [B]);
+
+    // PR #243 review: an ordinary card (not auto) has no cap, so it can be deferred any number
+    // of times. Deferred 3 times and then cleared by its owner, it used to be marked as waiting
+    // for its owner; its owner changing its time now starts its count over.
+    const D = (await call('POST', '/api/tasks', { project: 'daas', title: 'ordinary card' })).body.id;
+    for (let i = 1; i <= MAX_DEFERS; i += 1) {
+      await timeCome();
+      assert.equal((await call('PUT', `/api/tasks/${D}/claim`, {})).status, 200, `claim ${i}`);
+      const d = await call('PUT', `/api/tasks/${D}/drop`, { reason: `later ${i}`, retry_at: taipei(3600e3) });
+      assert.equal(d.body.defer_count, i);
+      assert.equal(d.body.auto, false);
+    }
+    const freed = await call('PUT', `/api/tasks/${D}/reschedule`, { not_before: null });
+    assert.equal(freed.status, 200);
+    assert.equal(freed.body.not_before, null);
+    assert.equal(freed.body.defer_count, 0);
+    assert.equal(freed.body.needs_owner, false);
+    assert.equal((await listed(D)).needs_owner, false);
+    await query("UPDATE tasks SET status = 'done', done_at = NOW() WHERE id = $1", [D]);
+
+    // PR #243 review: two scheduled runs under one account. The first takes the card; the
+    // second is refused naming the holder, where it used to move the claim to itself and work
+    // the card as well. A person in a conversation still moves their own claim, as before.
+    const C = (await call('POST', '/api/tasks', { project: 'daas', title: 'two runs', auto: true, not_before: taipei(3600e3) })).body.id;
+    const tooSoon = await call('PUT', `/api/tasks/${C}/claim`, { session_id: 'r1', scheduled_run: true });
+    assert.equal(tooSoon.status, 409);
+    assert.match(tooSoon.body.error, new RegExp(`^Card #${C} waits until `));
+    await timeCome();
+    const r1 = await call('PUT', `/api/tasks/${C}/claim`, { session_id: 'r1', scheduled_run: true });
+    assert.equal(r1.status, 200);
+    assert.equal(r1.body.claimed_session, 'r1');
+    const r2 = await call('PUT', `/api/tasks/${C}/claim`, { session_id: 'r2', scheduled_run: true });
+    assert.equal(r2.status, 409);
+    assert.match(r2.body.error, /^Task already claimed by Eric since /);
+    assert.equal((await row(C)).claimed_session, 'r1');
+    const person = await call('PUT', `/api/tasks/${C}/claim`, { session_id: 'conversation' });
+    assert.equal(person.status, 200);
+    assert.equal((await row(C)).claimed_session, 'conversation');
+    // A card not marked auto is refused to a run the same way, while it is free to anyone else.
+    const notAuto = await call('PUT', `/api/tasks/${ready.body.id}/claim`, { scheduled_run: true });
+    assert.equal(notAuto.status, 409);
+    assert.equal(notAuto.body.error, `Card #${ready.body.id} is not marked auto; a scheduled run never takes it`);
+    assert.equal((await row(ready.body.id)).status, 'open');
+    await query("UPDATE tasks SET status = 'done', done_at = NOW() WHERE id = $1", [C]);
 
     // The init lookup, as written in src/routes/memory.js, runs and puts the waiting card last.
     const src = readFileSync(path.join(repoRoot, 'src', 'routes', 'memory.js'), 'utf8');
