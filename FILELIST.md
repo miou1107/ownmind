@@ -1,5 +1,15 @@
 # OwnMind 檔案結構
 
+## 未發版修改（2026-12-23，記憶整理卡：另一個視窗已經領了，新視窗的 AI 就停下來）
+
+hooks/lib/render-session-context.js                      — the consolidation card line claims with scheduled_run: true, says the claim is refused when any session holds the card (this person's other sessions included) and the subagent stops there, and why: a plain claim moves the card from the other session
+skills/ownmind-consolidate.md                            — step 1 claims with scheduled_run: true (refused when any session holds the card, this one too), claims once more when the refusal says the card became free just now, and otherwise stops, returning who holds it and since when; a claim nobody finishes is handed back within one to two days (daily sweep, claims older than 24 hours); the conversation that started the subagent drops the card and starts it again only when the person says the other run has stopped
+mcp/index.js                                             — ownmind_task_claim's scheduled_run is also for the background subagent working the memory consolidation card
+tests/helpers/consolidation-claim-texts.js (new)         — the claim call out of the session-start line and the skill, and the body the MCP client sends for it; imports no server code
+tests/consolidation-claim-instructions.test.js (new)     — sends that call to the router: no clause that moves this person's own claim (a plain claim has one); both texts say stop when refused; the monthly job creates the card auto and private; the tool description admits the subagent
+tests/consolidation-claim-real-db.test.js (new)          — against a real Postgres (tests/helpers/real-db.js, skipped loudly without docker; server code imported after DB_* is set): the monthly job, init, the session-start line and two windows of one person: the second is refused and the first still holds the card, while a plain claim still moves it
+tests/session-start-render.test.js                       — the consolidation line's claim call carries scheduled_run: true
+
 ## 未發版修改（2026-12-22，任務卡可以寫「幾點後才能做」和延後，issue #242 第一部分）
 
 db/037_task_not_before.sql (new)                         — tasks.not_before (TIMESTAMPTZ), tasks.defer_count (INT NOT NULL DEFAULT 0); additive

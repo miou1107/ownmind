@@ -18,7 +18,18 @@ The session-start context tells you when a card is open. Start a background suba
 (Agent tool) with this skill and the card id; keep the main conversation free for the
 person. Inside the subagent:
 
-1. `ownmind_task_claim(id)` — if already claimed by another session, stop.
+1. `ownmind_task_claim({ id, scheduled_run: true })`. With `scheduled_run` the server refuses
+   the card when any session already holds it, this person's other sessions included, and
+   this session too. Without it, a claim made here moves the card from the person's other
+   window, and both runs work it. If the refusal says to claim it again (the card became free
+   a moment ago), claim once more. If the claim is refused for any other reason, stop and
+   return the refusal; when the card is held, it names who holds it and since when. The
+   holder is usually the person's other window still working it, but it can be a run that
+   stopped without finishing (a usage limit, a closed window): the server hands a claim back
+   once it is more than 24 hours old, in a daily sweep, so within one to two days. The
+   conversation that started you passes this on only when the person asked for the tidy-up;
+   if they say that run has stopped and want it now, that conversation calls
+   `ownmind_task_drop(id, reason)` and starts the subagent again.
 2. `ownmind_consolidation_candidates()` — six groups: `duplicates`, `concluded`, `stale`,
    `waiting`, `lessons`, `closed_tasks`.
 3. Work the groups in the order below. Each action tool appends its own progress line to
