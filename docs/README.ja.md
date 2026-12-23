@@ -519,7 +519,7 @@ GET    /api/compliance/stats     # コンプライアンス統計取得
 
 ## 技術スタック
 
-- バックエンド：Node.js 20+ / Express
+- バックエンド：Node.js 24 / Express
 - データベース：PostgreSQL 16 + pgvector
 - デプロイ：Docker Compose
 - クライアント hook：Node.js（macOS / Linux / Windows）

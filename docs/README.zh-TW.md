@@ -519,7 +519,7 @@ GET    /api/compliance/stats     # 查詢合規率統計
 
 ## 技術棧
 
-- 後端：Node.js 20+ / Express
+- 後端：Node.js 24 / Express
 - 資料庫：PostgreSQL 16 + pgvector
 - 部署：Docker Compose
 - 客戶端 hook：Node.js（macOS / Linux / Windows）

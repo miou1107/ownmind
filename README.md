@@ -520,7 +520,7 @@ Full API docs in [OpenAPI spec](openapi.yaml) (if available).
 
 ## Tech Stack
 
-- Backend: Node.js 20+ / Express
+- Backend: Node.js 24 / Express
 - Database: PostgreSQL 16 + pgvector
 - Deployment: Docker Compose
 - Client hooks: Node.js (macOS / Linux / Windows)
