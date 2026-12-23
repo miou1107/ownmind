@@ -1,11 +1,12 @@
 # OwnMind 檔案結構
 
-## 未發版修改（2026-12-23，伺服器改用 Node 24）
+## v1.33.22 修改（2026-12-23，伺服器改用 Node 24）
 
+package.json, package-lock.json                          — version 1.33.22
 Dockerfile                                               — both stages build from node:24-alpine (was node:20-alpine)
 .github/workflows/test.yml                               — comment only: node 24 is production, node 20 is the oldest version supported on people's own machines; the matrix is unchanged
 src/services/zip-writer.js                               — comment only: why it keeps its own crc32 (the tests also run on Node 20)
-README.md, docs/README.zh-TW.md, docs/README.ja.md      — tech stack: the backend runs on Node.js 24; the client requirement stays Node.js 20+
+README.md, docs/README.zh-TW.md, docs/README.ja.md      — current version v1.33.22; tech stack: the backend runs on Node.js 24; the client requirement stays Node.js 20+
 
 ## v1.33.21 修改（2026-12-13，說「開工」時列出這個專案的新進度）
 

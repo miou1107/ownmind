@@ -2,7 +2,7 @@
 
 v1.30 以前的版本收在 docs/changelog 資料夾：[v1.26](docs/changelog/v1.26.md)、[v1.20～v1.25](docs/changelog/v1.20-v1.25.md)、[v1.0～v1.19](docs/changelog/v1.0-v1.19.md)。
 
-## 未發版 — OwnMind 伺服器改用 Node 24
+## v1.33.22 — OwnMind 伺服器改用 Node 24
 
 伺服器部署這一版之後，這項調整才會生效。你電腦上的 OwnMind 不用更新。
 
