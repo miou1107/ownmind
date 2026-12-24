@@ -31,4 +31,4 @@
 - [ ] Deploy: migration 037 runs at start. Vin's call.
 
 Numbering: planned as v1.33.22 with migration 037; v1.33.22 went to the server move to Node 24 (PR #244),
-so this change is now v1.33.23. Migration 037 is still free on main.
+v1.33.23 went to the wrap-up pane scroll fix (PR #249), so this change is now v1.33.24. Migration 037 is still free on main.

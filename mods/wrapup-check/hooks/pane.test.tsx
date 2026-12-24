@@ -72,6 +72,9 @@ const mountPane = ($: any, surface: 'terminal' | 'desktop') =>
     props: { title: 'OwnMind 收工自我檢查', isFocused: false, bodyColumns: 70, placement: 'dock' },
   })
 
+// The checklist picture; the first Svg of the desktop pane is the invisible one that keeps it scrolling.
+const checklist = async (ui: any) => ((await ui.findAll({ type: 'Svg' })) as any[]).find(x => !x.props.isInteractive)
+
 const start = async ($: any) => {
   await ($ as any).session.start({ source: 'startup', cwd: CWD, surface: 'desktop', isInteractive: true })
 }
@@ -109,7 +112,7 @@ test('typing 收工 runs the six checks, opens the pane and hands the model the 
       await ui.press({ key: 'wrapup-row-0' })
       expect(await ui.find({ type: 'Text', text: /改過、還沒 commit 的檔案有 3 個/ })).toBeUndefined()
     } else {
-      const svg = await ui.find({ type: 'Svg' })
+      const svg = await checklist(ui)
       expect(svg?.props?.source).toMatch(/收工檢查/)
       expect(svg?.props?.source).toMatch(/完成 0 \/ 6/)
       expect(svg?.props?.source).toMatch(/>分支</)
@@ -135,7 +138,7 @@ test('typing 收工 runs the six checks, opens the pane and hands the model the 
   expect(await term.find({ type: 'Text', text: /等你決定：/ })).toBeDefined()
   await term.unmount()
   const desk: any = await mountPane($, 'desktop')
-  expect((await desk.find({ type: 'Svg' }))?.props?.source).toMatch(/還沒處理：3 個檔沒 commit/)
+  expect((await checklist(desk))?.props?.source).toMatch(/還沒處理：3 個檔沒 commit/)
   expect(await desk.find({ type: 'Text', text: /還沒打勾的項目/ })).toBeDefined()
   await desk.unmount()
 })
@@ -405,7 +408,7 @@ test('once the wrap-up is done and all six are green, the bottom says the sessio
   const passed = async (surface: 'terminal' | 'desktop') => {
     const ui: any = await mountPane($, surface)
     const hit = surface === 'desktop'
-      ? /成功通過所有收工檢查，可安心關閉此對話/.test((await ui.find({ type: 'Svg' }))?.props?.source ?? '')
+      ? /成功通過所有收工檢查，可安心關閉此對話/.test((await checklist(ui))?.props?.source ?? '')
       : await ui.find({ type: 'Text', text: /成功通過所有收工檢查，可安心關閉此對話/ })
     await ui.unmount()
     return !!hit
@@ -431,7 +434,7 @@ test('a wrap-up that ends with a yellow item left shows no closing banner', asyn
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui: any = await mountPane($, surface)
     expect(await ui.find({ type: 'Text', text: /可安心關閉此對話/ })).toBeUndefined()
-    if (surface === 'desktop') expect(((await ui.find({ type: 'Svg' }))?.props?.source ?? '')).not.toMatch(/可安心關閉此對話/)
+    if (surface === 'desktop') expect(((await checklist(ui))?.props?.source ?? '')).not.toMatch(/可安心關閉此對話/)
     await ui.unmount()
   }
 })
@@ -505,4 +508,46 @@ test('a changed file whose name git quotes, or that sits in a new folder, is fou
   const r = await ($ as any).command.run({ command: 'wrapup', args: '', origin: { kind: 'composer' } })
   expect(r.text).toMatch(/還沒 commit 的檔案有 2 個/)
   expect(r.text).toMatch(/改了 2 個程式檔/)
+})
+
+// Without these the pane jumps back up on every line scrolled once the person has clicked in it.
+test('the desktop pane keeps what lets it scroll after a click', async ($, on) => {
+  setup(on, GIT, world())
+  ;(on as any)('ui.open', () => ({ value: { isPlaced: true } }))
+  ;(on as any)('command.run', () => ({ text: '' }))
+  await start($)
+  await ($ as any).command.run({ command: 'wrapup', args: '', origin: { kind: 'composer' } })
+  const widths: number[] = []
+  for (const bodyColumns of [31, 47, 90]) {
+    const ui: any = await $.ui.mount({
+      plugin: 'wrapup-check', surface: 'desktop', component: 'Pane', requestId: 'wrapup-check',
+      props: { title: 't', isFocused: false, bodyColumns, placement: 'dock' },
+    } as any)
+    const svgs = (await ui.findAll({ type: 'Svg' })) as any[]
+    expect(svgs.filter(x => x.props.isInteractive).length).toBe(1)
+    expect(((await ui.findAll({ type: 'Box' })) as any[]).filter(x => x.props.position === 'absolute').length).toBe(1)
+    const list = svgs.find(x => !x.props.isInteractive)
+    const boxes = (await ui.findAll({ type: 'Box' })) as any[]
+    expect(boxes[0].props.flexDirection).toBe('row')
+    expect(boxes.filter(x => x.props.width === '100%' && x.props.flexShrink === 0 && x.props.flexDirection === 'column').length).toBe(1)
+    expect(boxes.filter(x => x.props.height === list.props.height / 20 && x.props.flexShrink === 0).length).toBe(1)
+    const [, w, h] = /viewBox="0 0 (\d+) (\d+)"/.exec(list.props.source)!
+    expect(Math.abs(list.props.height - (list.props.width * Number(h)) / Number(w)) <= 1).toBe(true)
+    // Plain red and yellow turn too bright beside an interactive picture
+    expect(((await ui.findAll({ type: 'Text' })) as any[]).filter(x => ['red', 'yellow'].includes(x.props.color)).length).toBe(0)
+    expect(((await ui.findAll({ type: 'Text' })) as any[]).filter(x => ['error', 'warning'].includes(x.props.color)).length > 0).toBe(true)
+    widths.push(list.props.width)
+    await ui.unmount()
+  }
+  expect(widths[0]! < widths[1]! && widths[2] === 600).toBe(true)
+  // Only the desktop needs any of it: elsewhere the picture keeps its own size and the plain colors.
+  const other: any = await $.ui.mount({
+    plugin: 'wrapup-check', surface: 'vscode', component: 'Pane', requestId: 'wrapup-check',
+    props: { title: 't', isFocused: false, bodyColumns: 47, placement: 'dock' },
+  } as any)
+  const svgs = (await other.findAll({ type: 'Svg' })) as any[]
+  expect(svgs.map(x => [x.props.isInteractive, x.props.width])).toEqual([[undefined, undefined]])
+  expect(((await other.findAll({ type: 'Box' })) as any[]).filter(x => x.props.height).length).toBe(0)
+  expect(((await other.findAll({ type: 'Text' })) as any[]).filter(x => ['error', 'warning'].includes(x.props.color)).length).toBe(0)
+  await other.unmount()
 })

@@ -5,7 +5,7 @@
 // impossible drops the card with `retry_at`, which defers it; an `auto` card deferred too many
 // times stops being taken by scheduled runs and waits for its owner.
 //
-// See openspec/changes/v1.33.23-a-card-that-waits-for-its-time/spec.md. What only SQL decides
+// See openspec/changes/v1.33.24-a-card-that-waits-for-its-time/spec.md. What only SQL decides
 // (the cap on the count before this deferral, the markers, the order) is proved against a real
 // Postgres in tests/task-not-before-real-db.test.js; the fake query here proves the routes.
 
@@ -590,7 +590,7 @@ describe('taskRescheduleNotice — what the person is told, and what is left for
 // ── session start and the console ───────────────────────────────────────────────────────
 
 describe('the session-start Task cards block', () => {
-  const base = { server_version: '1.33.23', profile: null, iron_rules_digest: null, principles: [] };
+  const base = { server_version: '1.33.24', profile: null, iron_rules_digest: null, principles: [] };
 
   it('fetchProjectTasks keeps the markers, only when they apply', async () => {
     const rows = [
