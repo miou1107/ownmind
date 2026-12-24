@@ -30,5 +30,5 @@
 - [x] CHANGELOG, FILELIST (未發版)
 - [ ] Deploy: migration 037 runs at start. Vin's call.
 
-Numbering: planned as v1.33.22 with migration 037; the release PR renames the folder if another
-release takes that number first.
+Numbering: planned as v1.33.22 with migration 037; v1.33.22 went to the server move to Node 24 (PR #244),
+so this change is now v1.33.23. Migration 037 is still free on main.

@@ -13,10 +13,18 @@ client/src/pages/Portal/tasks-vm.js, TasksPage.jsx       — cardMarker; the car
 client/src/i18n/zh.json, en.json, ja.json, en.override.json, ja.override.json — tasks.not_before, tasks.needs_owner
 docs/task-runner.md                                      — a card that waits for its time: one one-shot run per card at not_before, claim by id, auto cards only, a run refused as too early schedules itself at the named time, defer with retry_at and move the run, the cap; a run never calls ownmind_task_reschedule, the person who opened a card fixes a wrong time through an AI in a conversation, which moves the card's one-shot run; an auto card keeps its count; both prompts claim with scheduled_run: true, stop when refused, and still hand back a card whose auto is false (an older client does not send scheduled_run)
 docs/setup-claude-code.md                                — ownmind_task_reschedule in the tool table
-openspec/changes/v1.33.22-a-card-that-waits-for-its-time/ (new) — proposal, spec, tasks
+openspec/changes/v1.33.23-a-card-that-waits-for-its-time/ (new) — proposal, spec, tasks
 tests/task-not-before.test.js (new)                      — time parsing (and the 9999 limit), create, claim refused early, a claim that lost the race on the dot, a claim leaves the count alone, scheduled_run takes only a free auto card, reopen starts the deferrals over, the owner changes or clears the time and nobody else can, list markers and order, defer and the cap, plain drop unchanged, migration, init, MCP schema and notices, session-start block, console marker, runner doc
 tests/task-not-before-real-db.test.js (new)              — the same SQL against a real Postgres (tests/helpers/real-db.js): early claim refused, order, three deferrals, the cap on the count before the deferral, a run refused the card the cap handed back and the mark kept when a person takes it and hands it back, plain drop, a retry_at past the limit is a 400, reopen starting the deferrals over, a time past the limit is a 400, a wrong-year card the owner moves and clears while an admin who did not open it is refused, an auto card keeps its count when its time changes while a card the cap handed back starts over, an ordinary card deferred 3 times and cleared is not marked, two runs under one account cannot both take a card while a conversation still moves its own claim, the init lookup; skipped loudly without docker
 tests/tasks.test.js                                      — create carries not_before; the claim statement carries the time condition
+
+## v1.33.22 修改（2026-12-23，伺服器改用 Node 24）
+
+package.json, package-lock.json                          — version 1.33.22
+Dockerfile                                               — both stages build from node:24-alpine (was node:20-alpine)
+.github/workflows/test.yml                               — comment only: node 24 is production, node 20 is the oldest version supported on people's own machines; the matrix is unchanged
+src/services/zip-writer.js                               — comment only: why it keeps its own crc32 (the tests also run on Node 20)
+README.md, docs/README.zh-TW.md, docs/README.ja.md      — current version v1.33.22; tech stack: the backend runs on Node.js 24; the client requirement stays Node.js 20+
 
 ## v1.33.21 修改（2026-12-13，說「開工」時列出這個專案的新進度）
 
