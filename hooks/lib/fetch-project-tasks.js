@@ -47,11 +47,16 @@ export async function fetchProjectTasks({ apiUrl, apiKey, project, fetchJson = g
     // has to know its own id. Mine first, then the rest, at most five.
     const mine = rows.filter((r) => r.held_by_me === true);
     const others = rows.filter((r) => r.held_by_me !== true);
+    // Issue #242: the server says whether a card still waits for its time (`too_early`) or
+    // waits for its owner (`needs_owner`), by its own clock; each marker rides only when it
+    // applies.
     const cards = [...mine, ...others].slice(0, MAX_CARDS).map((r) => ({
       id: r.id,
       title: r.title,
       status: r.status,
       holder: r.held_by_me === true ? 'you' : (r.claimed_by ? (r.holder_name || null) : null),
+      ...(r.too_early === true && r.not_before ? { not_before: r.not_before } : {}),
+      ...(r.needs_owner === true ? { needs_owner: true } : {}),
     }));
     return { project, cards };
   } catch {

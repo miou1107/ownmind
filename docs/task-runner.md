@@ -21,7 +21,10 @@ a prompt like this:
 ```
 Call ownmind_task_list with project "<project>". Pick the oldest open card whose `auto` is
 true. If there is none, say so and stop.
-Call ownmind_task_claim on it. Read the card body as the whole brief.
+Call ownmind_task_claim on it with `scheduled_run: true`. If it is refused, stop. If the
+answer's `auto` is false (an older OwnMind client does not send `scheduled_run`), call
+ownmind_task_drop with the reason "not marked for unattended work" and no `retry_at`, and stop.
+Read the card body as the whole brief.
 Do the work on a branch named task/<id>. Run the project's tests. Commit.
 Run the card's verification yourself, then call ownmind_task_done with a result that says what
 changed and where, `evidence` holding the verification command and what it printed, and a link
@@ -31,6 +34,66 @@ Do not pick a second card.
 ```
 
 Run it at a time nobody is editing, so the collision warning (v1.31.2) has nothing to say.
+
+A card whose `too_early` is true is not "the oldest open card": it cannot be claimed until its
+`not_before`, so skip it.
+
+## A card that waits for its time
+
+Some work can only be checked later: the results of a run land at 12/18 11:00. Write the card
+now with `not_before` (a time with its offset, e.g. `2026-12-18T11:00:00+08:00`) and, when a
+scheduled run is to do it, `auto: true`. It is listed with `too_early: true` and nobody can
+claim it before then.
+
+For such a card, schedule one run of its own, once, at `not_before`, rather than waiting for the
+daily routine. That run takes **that card by its id**, never "the oldest": the oldest open card
+is not the one whose time just came. It works `auto` cards only: the limit on deferrals below
+applies to them alone, so a run that kept deferring any other card would never stop. Its claim
+says it is a scheduled run, and the server refuses it any other card.
+
+```
+Call ownmind_task_claim with id <id> and `scheduled_run: true`. If it is refused because the
+card waits until a later time (the run fired a little early), schedule this same prompt once
+more at the time the refusal names, and stop. If the refusal says to claim it again (its time
+came while you asked), call ownmind_task_claim with id <id> and `scheduled_run: true` once
+more. If it is refused because the card is not marked auto, or because someone holds it, stop.
+Never call ownmind_task_reschedule: a card's time is for the person who opened it to change.
+If the answer's `auto` is false (an older OwnMind client does not send `scheduled_run`), call
+ownmind_task_drop with the reason "not marked for unattended work" and no `retry_at`, and stop.
+Read the card body as the whole brief and do the check it describes.
+If it can be checked: call ownmind_task_done with the result and `evidence`, as above.
+If it cannot be checked yet (the run it checks has not finished): call ownmind_task_drop with
+the reason and `retry_at` set to when to look again. If the answer carries
+`needs_owner: true`, stop: the card was deferred too many times and its owner decides now.
+Otherwise schedule this same prompt once more, at the `not_before` the answer returned.
+Call ownmind_log_session with lessons.
+```
+
+- A deferral is recorded on the card: the note, the new `not_before`, and `defer_count`.
+- An `auto` card is deferred at most 3 times. The 4th `retry_at` hands it to its owner instead:
+  `not_before` is cleared, `auto` is turned off so no scheduled run takes it again, and every
+  list marks it `needs_owner` until its owner changes or clears its time (below), whoever
+  takes it defers it to a time with `retry_at` (a person's choice: a card not marked `auto` has
+  no limit), or the card is closed. Taking it and handing it back without `retry_at` leaves
+  the mark where it was. Reopening a closed card starts its count over.
+- A card written with the wrong time (the wrong year) is fixed by the person who opened it:
+  they ask an AI in a conversation, which calls `ownmind_task_reschedule` with the new time, or
+  an empty one so the card can be taken now. Nobody else can, an admin included, and only while
+  the card is open. The change is noted on the card. A card not marked `auto` starts its count
+  over: a card the limit handed back loses its mark, and an ordinary card deferred 3 times is
+  not marked once its time is cleared; an `auto` card keeps its count, so changing the time
+  does not wipe its deferrals. Changing the time is not counted as a
+  deferral either, and the server cannot tell a run from the owner whose account it uses:
+  what keeps a run from postponing a card this way is the line in the prompt above and the
+  tool's description. OwnMind keeps no schedule: the AI that changed the time moves the
+  card's one-shot run to the new time.
+- Two runs for one card do no harm: each claims with `scheduled_run: true`, so the second is
+  refused even when both work under the same account. Without it, the same person claiming from
+  another session moves the claim there, which is what a person taking a card over in a
+  conversation wants. An older OwnMind client does not send `scheduled_run`, so two runs on it
+  can still both take a card: update the client on the machine the runs use.
+- OwnMind keeps no schedule. Moving the one-shot run after a deferral is the run's own last
+  step, as in the prompt above.
 
 ## What the person does
 
@@ -42,7 +105,9 @@ Run it at a time nobody is editing, so the collision warning (v1.31.2) has nothi
 
 ## What OwnMind guarantees
 
-- A claim is exclusive; two routines cannot take the same card.
+- A claim is exclusive; two routines that claim with `scheduled_run: true` cannot take the
+  same card, even under one account, and neither takes a card not marked `auto`.
+- A card is never claimed before its `not_before`; the claim's own statement checks it.
 - A claim older than 24 hours is handed back by the daily job with a note, so a run that died
   does not hold a card forever.
 - `done` closes the card; the server refuses `done` without `evidence`. A card closed by mistake

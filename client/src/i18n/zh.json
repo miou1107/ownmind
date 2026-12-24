@@ -126,6 +126,8 @@
   "tasks.evidence_label": "AI 跑過的驗證",
   "tasks.held_by": "{name} 正在做",
   "tasks.owned_by": "{name} 開的",
+  "tasks.not_before": "{time} 以後才能做，這之前 AI 領不到",
+  "tasks.needs_owner": "AI 延後 {count} 次還是做不了，OwnMind 不讓 AI 自己再接。開卡的人要繼續，就在對話裡叫 AI 接這張卡",
   "tasks.status.open": "等 AI 來領",
   "tasks.status.claimed": "進行中",
   "tasks.status.done": "做完了",

@@ -149,3 +149,47 @@ export function assertEvidence(evidence) {
 export function taskDoneNotice(id) {
   return `已結案卡片 #${id}，${UNDO}`;
 }
+
+/** An instant as `YYYY-MM-DD HH:mm` on this machine's clock — the person's own time zone. */
+function localTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/**
+ * PR #243 review: what the person is told after ownmind_task_reschedule — the new time on
+ * their clock, or that the card can be taken now — and what is left for them. A card that is
+ * not `auto` is taken only when a person asks for it. OwnMind keeps no schedule, so a run set
+ * for an `auto` card's old time does not move with it. `null` for an answer that is not a card.
+ */
+export function taskRescheduleNotice(data) {
+  if (!data || typeof data !== 'object' || data.id === undefined || !('not_before' in data)) return null;
+  const ask = `在對話裡叫 AI 接卡片 #${data.id}`;
+  if (data.not_before) {
+    const at = localTime(data.not_before);
+    const head = `OwnMind 已經把卡片 #${data.id} 改成 ${at} 以後才能做，這之前 AI 領不到這張卡。`;
+    return data.auto === true
+      ? `${head}OwnMind 不會幫你改這張卡的排程，有排程的話，請 AI 改到 ${at}`
+      : `${head}時間到了不會有 AI 自己來做，要做就${ask}`;
+  }
+  const head = `OwnMind 已經拿掉卡片 #${data.id} 的等待時間，AI 現在就能接這張卡。`;
+  return data.auto === true ? `${head}要馬上做，就${ask}` : `${head}不會有 AI 自己來做，要做就${ask}`;
+}
+
+/**
+ * Issue #242: what the person is told after ownmind_task_drop with retry_at. The card waits
+ * until then, or — an `auto` card deferred too many times — no scheduled run takes it again
+ * and its owner decides. `null` for a plain drop.
+ */
+export function taskDeferNotice(data) {
+  if (!data || typeof data !== 'object') return null;
+  if (data.needs_owner === true) {
+    return `AI 延後 ${data.defer_count} 次還是做不了卡片 #${data.id}，OwnMind 已經不讓 AI 自己再接這張卡。開卡的人要繼續，就在對話裡叫 AI 接卡片 #${data.id}`;
+  }
+  if (data.not_before) {
+    return `OwnMind 已經把卡片 #${data.id} 延到 ${localTime(data.not_before)} 以後，這之前 AI 領不到這張卡（第 ${data.defer_count} 次延後），你不用做什麼`;
+  }
+  return null;
+}

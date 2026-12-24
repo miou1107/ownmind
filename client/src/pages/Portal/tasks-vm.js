@@ -13,6 +13,19 @@ export const TASKS_MINE_PATH = '/api/tasks?mine=true&full=true';
 /** The person's cards closed this month, for the 本月結案 section. */
 export const TASKS_CLOSED_PATH = '/api/tasks?mine=true&full=true&closed=month';
 
+/**
+ * Issue #242: what the card line says about waiting, or null. The server decides both flags by
+ * its own clock; the page only formats the time.
+ *   { key: 'tasks.not_before', time }   open, and its time has not come
+ *   { key: 'tasks.needs_owner', count } deferred `count` times, waits for the person
+ */
+export function cardMarker(card) {
+  if (!card || card.status !== 'open') return null;
+  if (card.too_early === true && card.not_before) return { key: 'tasks.not_before', time: card.not_before };
+  if (card.needs_owner === true) return { key: 'tasks.needs_owner', count: card.defer_count };
+  return null;
+}
+
 /** True when the card is closed and may be sent back to open. */
 export function canReopen(card) {
   return CLOSED.has(card?.status);
