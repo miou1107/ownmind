@@ -42,7 +42,8 @@ const HARD_CODED = {
   'hooks/lib/action-gate.js': [
     'gate.ask.verbal', 'gate.read.blocked', 'gate.check.blocked',
     'gate.ask.code.action', 'gate.ask.code.limit',
-    'gate.allow.verbal', 'gate.ask.forged', 'gate.ask.unverifiable', 'gate.ask.notRecorded',
+    'gate.allow.verbal', 'gate.allow.typed',
+    'gate.ask.forged', 'gate.ask.unverifiable', 'gate.ask.notRecorded',
   ],
   // v1.30.11: this file used to carry the whole family. The judging half moved to
   // verdict-collect.js with the judge itself, and what is left here is only the reasons a

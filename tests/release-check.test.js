@@ -52,6 +52,16 @@ describe('isReleaseCommand — tagging and pushing tags, not listing or deleting
     }
     assert.equal(isReleaseCommand('git tag -a v1 -m "git tag mentioned here"'), true);
   });
+
+  it('taking a tag off the remote is not a release, however it is written', () => {
+    for (const c of ['git push --delete origin v1.2.3', 'git push origin --delete v1.2.3', 'git push -d origin v1.2.3', 'git push -fd origin refs/tags/v1.2.3', 'git push origin :refs/tags/v1.2.3', 'git push origin :v1.2.3']) {
+      assert.equal(isReleaseCommand(c), false, c);
+    }
+    // One taken off and another sent: the one that is sent is a release. And --dry-run is no -d.
+    for (const c of ['git push origin :refs/tags/v1.2.2 v1.2.3', 'git push --delete origin v1.2.2 && git push origin v1.2.3', 'git push origin :v1.2.2 refs/tags/v1.2.3', 'git push --dry-run origin v1.2.3']) {
+      assert.equal(isReleaseCommand(c), true, c);
+    }
+  });
 });
 
 describe('the git half outside a repository, and with a stale origin/HEAD', () => {
@@ -233,7 +243,7 @@ describe('the Bash hook in front of git tag', () => {
   // Spawned, never execFileSync: the fake API lives in this process, and a synchronous child
   // would block the event loop that has to answer it — every request would time out and the
   // hook would exit before the release check, in silence.
-  function runHook(command) {
+  function runHook(command, payload = {}) {
     const env = { ...process.env, HOME: home, USERPROFILE: home };
     delete env.OWNMIND_API_KEY; delete env.OWNMIND_API_URL;
     return new Promise((resolve, reject) => {
@@ -243,7 +253,7 @@ describe('the Bash hook in front of git tag', () => {
       child.stderr.resume();
       child.on('error', reject);
       child.on('close', () => resolve(stdout));
-      child.stdin.end(JSON.stringify({ tool_name: 'Bash', session_id: 's-release', tool_input: { command } }));
+      child.stdin.end(JSON.stringify({ tool_name: 'Bash', session_id: 's-release', tool_input: { command }, ...payload }));
     });
   }
 
@@ -307,6 +317,48 @@ describe('the Bash hook in front of git tag', () => {
       assert.equal(env2.decision, 'block', 'no OwnMind key on the machine must not skip the release check');
     } finally {
       fs.rmSync(noKey, { recursive: true, force: true });
+    }
+  });
+
+  // The folder is one commit behind here. What the tag names decides, and the hook is where the
+  // command has to arrive for that: without it every tag is judged on the folder again.
+  it('judges a tag on the commit it names, not on the folder the command runs in', async () => {
+    const named = JSON.parse(await runHook('git tag v9.9.10 origin/main'));
+    assert.equal(named.decision, undefined, 'the newest commit of the base is not a stale release');
+    assert.match(named.hookSpecificOutput.additionalContext, /v9\.9\.10 goes on [0-9a-f]{7,}, the latest commit of origin\/main/);
+    const unnamed = JSON.parse(await runHook('git tag v9.9.10'));
+    assert.equal(unnamed.decision, 'block', 'a tag that follows this folder is still judged with it');
+  });
+
+  // The gate's answer used to be the last thing the hook said, so the releases somebody had agreed
+  // to were the ones nothing looked at.
+  it('is not switched off by somebody having agreed to the release', async () => {
+    const cache = path.join(home, '.ownmind', 'cache');
+    fs.mkdirSync(cache, { recursive: true });
+    const guard = {
+      id: 930, kind: 'action', title: 'ask before every release', triggers: ['deploy'],
+      applies_pattern: 'git\\s+push\\b.*\\sv\\d', checks: [], read_required: false,
+      ask_first: true, ask_mode: 'verbal', rule_text: 'x', rules_hash: 'h',
+    };
+    fs.writeFileSync(path.join(cache, 'enforcement.json'), JSON.stringify({ selectors: [], injectables: [], guards: [guard] }));
+    const transcript = path.join(home, 'transcript.jsonl');
+    fs.writeFileSync(transcript, `${JSON.stringify({
+      type: 'user', uuid: 'm-1', timestamp: new Date().toISOString(),
+      message: { role: 'user', content: 'release' }, origin: { kind: 'human' },
+    })}\n`);
+    const release = async () => JSON.parse(await runHook('git tag v9.9.11 && git push origin v9.9.11', { transcript_path: transcript }));
+    try {
+      const behind = await release();
+      assert.equal(behind.decision, 'block', 'the branch is still behind from the test above');
+      assert.match(behind.reason, /behind origin\/main/);
+
+      git(work, 'merge', '-q', 'origin/main');
+      const current = await release();
+      assert.equal(current.decision, undefined);
+      assert.match(current.systemMessage, /「release」.*v9\.9\.11/s, 'the person hears which version went out, and why nobody asked');
+      assert.match(current.hookSpecificOutput.additionalContext, /Release check[\s\S]*nothing that blocks/);
+    } finally {
+      fs.rmSync(path.join(cache, 'enforcement.json'), { force: true });
     }
   });
 });
