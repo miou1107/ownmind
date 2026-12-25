@@ -35,6 +35,13 @@ const GUARD_EXEMPT_FIELDS = {
   ownmind_report_bug: ['confirm_string'],
 };
 
+// Required fields whose empty value is an instruction, not an omission: '' and null go through
+// to the server, and only leaving the field out counts as missing.
+// ownmind_task_reschedule.not_before: empty clears the time a task card waits for (issue #242).
+const EMPTY_IS_A_VALUE = {
+  ownmind_task_reschedule: ['not_before'],
+};
+
 // Same definition of "missing" as the server's requireFields(): undefined, null,
 // empty string, and empty array all count as absent.
 function isMissingValue(v) {
@@ -59,9 +66,11 @@ function findMissingArgs(toolName, args, required, aliases = ARG_ALIASES) {
   const safeArgs = (args && typeof args === 'object') ? args : {};
   const aliasMap = (aliases && aliases[toolName]) || {};
   const exempt = GUARD_EXEMPT_FIELDS[toolName] || [];
+  const emptyIsAValue = EMPTY_IS_A_VALUE[toolName] || [];
 
   return required.filter((field) => {
     if (exempt.includes(field)) return false;
+    if (emptyIsAValue.includes(field)) return safeArgs[field] === undefined;
     if (!isMissingValue(safeArgs[field])) return false;
     const alts = aliasMap[field] || [];
     // Satisfied if any alias key carries a present value.

@@ -137,12 +137,12 @@ describe('normalizeTaskReschedule — the new time, or none (PR #243 review)', (
 describe('the notes a deferral appends to the card', () => {
   const at = new Date('2026-12-18T03:00:00Z');
   it('names who, until when and why', () => {
-    assert.equal(deferNote({ name: 'Eric', reason: 'IG run not in yet', at, until: '2026-12-19T03:00:00.000Z' }),
-      '\n\n[deferred 2026-12-18T03:00:00.000Z by Eric until 2026-12-19T03:00:00.000Z] IG run not in yet');
+    assert.equal(deferNote({ name: 'member-6', reason: 'IG run not in yet', at, until: '2026-12-19T03:00:00.000Z' }),
+      '\n\n[deferred 2026-12-18T03:00:00.000Z by member-6 until 2026-12-19T03:00:00.000Z] IG run not in yet');
   });
   it('the cap says it waits for its owner and no scheduled run takes it', () => {
-    const n = deferLimitNote({ name: 'Eric', reason: 'still late', at });
-    assert.match(n, /^\n\n\[deferred 2026-12-18T03:00:00\.000Z by Eric\] still late — /);
+    const n = deferLimitNote({ name: 'member-6', reason: 'still late', at });
+    assert.match(n, /^\n\n\[deferred 2026-12-18T03:00:00\.000Z by member-6\] still late — /);
     assert.match(n, new RegExp(`deferred ${MAX_DEFERS} times already`));
     assert.match(n, /owner decides/);
   });
@@ -151,7 +151,7 @@ describe('the notes a deferral appends to the card', () => {
 // ── the router ──────────────────────────────────────────────────────────────────────────
 
 function authAs(user) { return (req, res, next) => { req.user = user; next(); }; }
-const ERIC = { id: 2, name: 'Eric', role: 'user' };
+const MEMBER6 = { id: 2, name: 'member-6', role: 'user' };
 
 function scriptedQuery(answers) {
   const calls = [];
@@ -165,7 +165,7 @@ function scriptedQuery(answers) {
   return fn;
 }
 
-function buildApp(query, user = ERIC) {
+function buildApp(query, user = MEMBER6) {
   const app = express();
   app.use(express.json());
   app.use('/api/tasks', createTasksRouter({ query, auth: authAs(user), logger: { error() {} } }));
@@ -289,10 +289,10 @@ describe('PUT /api/tasks/:id/claim with scheduled_run — a run takes only a fre
   });
 
   it('a card held already is refused naming the holder (two runs under one account: the real-database test)', async () => {
-    const q = scriptedQuery([[], [{ ...OPEN, status: 'claimed', claimed_by: 2, holder_name: 'Eric', claimed_at: '2026-12-23T01:00:00.000Z' }]]);
+    const q = scriptedQuery([[], [{ ...OPEN, status: 'claimed', claimed_by: 2, holder_name: 'member-6', claimed_at: '2026-12-23T01:00:00.000Z' }]]);
     const r = await request(buildApp(q), 'PUT', '/api/tasks/12/claim', { scheduled_run: true });
     assert.equal(r.status, 409);
-    assert.equal(r.body.error, 'Task already claimed by Eric since 2026-12-23T01:00:00.000Z');
+    assert.equal(r.body.error, 'Task already claimed by member-6 since 2026-12-23T01:00:00.000Z');
   });
 
   it('an auto card whose time has not come is refused naming the time, as without it', async () => {
@@ -325,7 +325,7 @@ describe('PUT /api/tasks/:id/reschedule — the person who opened the card chang
     assert.match(text, /RETURNING[^;]*not_before[^;]*too_early[^;]*needs_owner/);
     assert.deepEqual(values.slice(0, 3), ['12', 2, FUTURE_ISO]);
     assert.ok(values[3].startsWith('\n\n[time changed '), values[3]);
-    assert.ok(values[3].endsWith(` by Eric] waits until ${FUTURE_ISO}`), values[3]);
+    assert.ok(values[3].endsWith(` by member-6] waits until ${FUTURE_ISO}`), values[3]);
   });
 
   it('a card not marked auto starts its count over; an auto card keeps it, so a run cannot reset the cap', async () => {
@@ -343,7 +343,7 @@ describe('PUT /api/tasks/:id/reschedule — the person who opened the card chang
     const r = await request(buildApp(q), 'PUT', '/api/tasks/12/reschedule', { not_before: null });
     assert.equal(r.status, 200);
     assert.equal(q.calls[0].values[2], null);
-    assert.ok(q.calls[0].values[3].endsWith(' by Eric] no longer waits; anyone can take it now'), q.calls[0].values[3]);
+    assert.ok(q.calls[0].values[3].endsWith(' by member-6] no longer waits; anyone can take it now'), q.calls[0].values[3]);
   });
 
   it('anyone else who can see the card is refused: the UPDATE names the owner, and the answer says who may', async () => {
@@ -419,7 +419,7 @@ describe('PUT /api/tasks/:id/drop with retry_at — defer', () => {
     assert.match(text, /WHERE id = \$1 AND status = 'claimed' AND claimed_by = \$2/);
     assert.match(text, /claimed_by = NULL, claimed_tool = NULL, claimed_session = NULL, claimed_at = NULL/);
     assert.deepEqual(values.slice(0, 3), ['12', 2, FUTURE_ISO]);
-    assert.match(values[3], new RegExp(`by Eric until ${FUTURE_ISO.replace(/\./g, '\\.')}\\] IG run not in yet$`));
+    assert.match(values[3], new RegExp(`by member-6 until ${FUTURE_ISO.replace(/\./g, '\\.')}\\] IG run not in yet$`));
     assert.match(text, /RETURNING[^;]*needs_owner/);
   });
 
