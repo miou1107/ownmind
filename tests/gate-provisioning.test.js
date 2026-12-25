@@ -151,6 +151,7 @@ test('per-session state older than 30 days is swept; key, current-session and au
     'gate-receipt-dead-918.json',
     'gate-ask-dead-918.json',
     'gate-limit-dead-918.json',
+    'gate-typed-dead.json',
     'gate-nonce-dead',
   ];
   for (const name of dead) {

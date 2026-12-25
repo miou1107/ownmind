@@ -1,5 +1,44 @@
 # OwnMind 檔案結構
 
+## 未發版修改（2026-12-25，發版、提交與安裝提醒的五項修正，問題回報 #33）
+
+### PR 的標題或內文寫到版本號，不會再被當成推版本標籤
+
+shared/release-git.js                                    — new shellCommands (the line as the shell reads it: each simple command, its words without their quotes, what runs inside `$( )` and backticks as `inner`, a word only the shell can work out marked dynamic, `plain: false` for a here-document or a quote that never closes); new withoutProse (the line without the titles, bodies and notes given to the checked verbs of `gh pr`, `gh issue` and `gh release`, and the one command each of them belongs to)
+hooks/lib/action-gate.js                                 — reading(command): a rule's pattern, and the version-tag push test, count a match that is still there without those titles and bodies, or that lies inside the one command a title belongs to; a match that needs one command and the prose of another no longer counts; a line that cannot be read that way is matched whole, as before
+tests/shell-commands.test.js (new)                       — where one command ends and the next begins, what the reader does not follow and says so, the line without the words written for people
+tests/gate-branch-push.test.js (new)                     — a branch push followed by a pull request whose title names a version is not asked about; a build on the server, a push only the shell can resolve, a rule that reads from one command into the next, a rule about titles and a rule with no pattern are all still stopped
+
+### 你打了「發版」，AI 推版本標籤時不用再同意一次
+
+hooks/lib/typed-release.js (new)                         — releaseGoAhead (a message that says "release" and nothing else: one line of at most 40 characters, words for releasing in Chinese and English, optionally a version or the test machine; a question, a "not yet", a "done" or an unfinished sentence is not one); versionsPushed (what a push sends as far as versions go, or null when it cannot be taken as it stands); typedRelease (the last thing a person typed in the Claude Code transcript, at most two hours old; one message covers one version, with one tag for the test machine and one for production, on one remote out of one folder; its use is written to gate-typed-<message id>.json under a lock before anything is let through); closeTypedRelease
+hooks/lib/action-gate.js                                 — evaluateGate takes transcriptPath and cwd; for an ask_first rule in verbal mode, versionsReleased reads what the line releases and typedRelease answers for it; the question is asked as before for a line that is not plain, a push with anything in front of it, a rule whose pattern still matches the push without its version tags, a folder that cannot be followed, and any other command not known to look, wait, merge or tag (changesNothing); the allow carries gate.allow.typed, and the audit entry approval_mode 'typed' with the message id and its words; a release that went out on a spoken approval closes the typed message; whatever the reader throws ends in the question
+hooks/ownmind-iron-rule-check.js                         — passes transcript_path (not for a helper agent's call) and cwd to the gate; checkRelease(command) also runs when the gate's allow has something to say, so a release somebody agreed to is still checked before it goes out
+hooks/lib/gate-provision.js                              — the session sweep also removes gate-typed-* records
+hooks/locales/zh.json, en.json, en.override.json, ja.json, ja.override.json — gate.allow.typed (the wording waits for the owner's approval)
+tests/gate-typed-release.test.js (new)                   — which messages are a go-ahead and which are not; one message is one version, one remote and one folder; what else may stand on the line; only the last thing a person typed counts, for two hours, once; a rule that wants the code still wants it; unreadable records, a missing folder and a reader that throws all end in the question; the hook reads the conversation it was called from and asks a helper agent
+tests/release-check.test.js                              — the hook still runs the release check for a release somebody agreed to
+tests/gate-provisioning.test.js, tests/hook-english-fallbacks-match-dictionary.test.js — the swept file names and the new key
+
+### 替基準分支最新的提交打版本標籤，不會因為資料夾落後被擋下
+
+shared/release-git.js                                    — new tagTargets (which commit each tag in the line goes on); standingCommit (a commit id, a tag, a branch here or as fetched, or one counted back from; HEAD is not one); placeTags (where those commits stand against the base, or null when any tag follows the checkout); gitFacts takes the command; buildReleaseReport adds a line for each placed tag and blocks one that lacks commits of the base and is not part of it, or that sits where a local branch lags behind the base; isReleaseCommand: a push that only takes tags off the remote is not a release
+hooks/lib/release-check.js                               — runReleaseCheck takes the command and hands it to gitFacts
+docs/release-check.md                                    — when the check runs, which commit is judged, and the line each placed tag gets
+tests/release-check-tag-target.test.js (new)             — where git lets the commit be written; a tag on the newest commit of the base goes through from a stale folder and from a worktree; an older commit of the base goes through with a note; a commit that lacks merged work, a tag that follows the stale checkout and a lagging local branch are stopped; a commit the folder does not have is reported; taking a tag off the remote releases nothing
+tests/release-check.test.js                              — taking a tag off the remote is not a release; the hook judges a tag on the commit it names
+
+### 設定檔裡的提交編號，提交時不會再被當成密碼
+
+shared/secret-detect.js                                  — new documented format git_commit_pin: a whole line NAME=<40 lowercase hex characters> whose name ends in COMMIT, COMMIT_SHA or GIT_SHA and holds none of KEY, TOKEN, SECRET, PASS, PWD, AUTH, CREDENTIAL, SESSION
+tests/secret-detect-unit.test.js                         — such a line goes through; the same characters with no name, under another name, under a name that also says what it unlocks, or with anything else as the value are still caught; a real key format still wins
+
+### AI 只是讀金鑰或帶著金鑰查資料時，對話裡不會再出現「安裝」的提醒
+
+shared/helpers.js                                        — detectCommandTrigger: naming an API key or credentials is now only the condition, and the command is an install when one of its parts also stores or changes a credential (storesCredential: a value kept by the shell or the system, a key printed into a file, a credentials file written, replaced or removed, an edit in place, the commands that exist to store one); running an install script is an install as before
+tests/iron-rule-install-trigger.test.js                  — commands that only read or use a key are not an install; commands that store or change one are; the ones that store one and are not seen are listed; through the hook, a request that only sends a key stays silent and writing a key into a file names the rules
+tests/iron-rule-trigger-parity.test.js                   — the shared classifier and the hook agree on the new cases
+
 ## 未發版修改（2026-12-22，任務卡可以寫「幾點後才能做」和延後，issue #242 第一部分）
 
 db/037_task_not_before.sql (new)                         — tasks.not_before (TIMESTAMPTZ), tasks.defer_count (INT NOT NULL DEFAULT 0); additive

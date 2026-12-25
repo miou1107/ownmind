@@ -26,6 +26,7 @@
   "compliance.idNote": " （OwnMind の判断が誤っている場合は「誤判 {checkId}」と返信してください）",
   "tty.header": "[OwnMind {version}]",
   "gate.allow.verbal": "[OwnMind] 🟡 AI が「{title}」をあなたが承認したと言ったので、OwnMind が今回だけ許可しました。\n  実際に承認したなら何もしなくて大丈夫です。していないなら、今すぐ止めてください。",
+  "gate.allow.typed": "[OwnMind] 🟡 あなたが「{words}」と言ったので、OwnMind は改めて確認せずに、AI が {tag} を {remote} にプッシュするのを許可しました。\n  リリースしたいバージョンと違う場合は、今すぐ止めてください。",
   "gate.ask.forged": "[OwnMind] 🟡 AI がこの操作の承認記録を持っていましたが、OwnMind が発行したものではありません。\n  OwnMind はそれを使わず、あなたに確認しています。",
   "gate.ask.unverifiable": "[OwnMind] 🟡 この操作には承認記録がありますが、OwnMind は自分が発行したものか判断できません。\n  OwnMind はそれを使わず、あなたに確認しています。OwnMind の更新コマンドを再実行すれば直ります。",
   "gate.ask.notRecorded": "[OwnMind] 🔴 OwnMind は今回の承認を保存できなかったため、あなたが承認しても認識できません。\n  OwnMind の更新コマンドを再実行すれば直ります。",
