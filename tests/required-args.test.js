@@ -144,6 +144,25 @@ describe('findMissingArgs — guard-exempt fields (human-in-the-loop gates)', ()
   });
 });
 
+describe('findMissingArgs — fields whose empty value is an instruction (issue #242)', () => {
+  const required = ['id', 'not_before'];
+
+  it('task_reschedule: an empty not_before clears the time, so it is not missing', () => {
+    for (const not_before of ['', null]) {
+      assert.deepEqual(findMissingArgs('ownmind_task_reschedule', { id: 12, not_before }, required), []);
+    }
+  });
+
+  it('task_reschedule: leaving not_before out is still caught, and so is a missing id', () => {
+    assert.deepEqual(findMissingArgs('ownmind_task_reschedule', { id: 12 }, required), ['not_before']);
+    assert.deepEqual(findMissingArgs('ownmind_task_reschedule', { not_before: '' }, required), ['id']);
+  });
+
+  it('any other tool still counts an empty value as missing', () => {
+    assert.deepEqual(findMissingArgs('ownmind_task_drop', { id: 12, reason: '' }, ['id', 'reason']), ['reason']);
+  });
+});
+
 describe('buildMissingArgsError — actionable, leak-free message', () => {
   it('names the tool, the missing fields, and the received keys', () => {
     const msg = buildMissingArgsError(

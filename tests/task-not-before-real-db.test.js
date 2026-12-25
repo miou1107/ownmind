@@ -47,11 +47,11 @@ test('task cards that wait for their time, against a real database', async (t) =
     const { createTasksRouter, tooEarly, needsOwner } = await import('../src/routes/tasks.js');
 
     db.psql(`INSERT INTO users (id, email, name, api_key, role) VALUES
-      (1, 'eric@example.com', 'Eric', 'key-1', 'user'), (2, 'vin@example.com', 'Vin', 'key-2', 'admin');`);
+      (1, 'member-6@example.com', 'member-6', 'key-1', 'user'), (2, 'vin@example.com', 'Vin', 'key-2', 'admin');`);
 
-    const ERIC = { id: 1, name: 'Eric', role: 'user' };
+    const MEMBER6 = { id: 1, name: 'member-6', role: 'user' };
     const VIN = { id: 2, name: 'Vin', role: 'admin' };
-    let actor = ERIC;
+    let actor = MEMBER6;
     const app = express();
     app.use(express.json());
     app.use('/api/tasks', createTasksRouter({ query, auth: (req, _res, next) => { req.user = actor; next(); }, logger: { error() {} } }));
@@ -199,7 +199,7 @@ test('task cards that wait for their time, against a real database', async (t) =
     assert.equal(notTheirs.status, 403);
     assert.equal(notTheirs.body.error, `Only the person who opened card #${B} can change its time`);
     assert.equal(new Date((await row(B)).not_before).getTime(), wrongAt);
-    actor = ERIC;
+    actor = MEMBER6;
     const soon = taipei(3600e3);
     const moved = await call('PUT', `/api/tasks/${B}/reschedule`, { not_before: soon });
     assert.equal(moved.status, 200);
@@ -210,7 +210,7 @@ test('task cards that wait for their time, against a real database', async (t) =
     assert.equal(cleared.status, 200);
     assert.equal(cleared.body.not_before, null);
     assert.equal(cleared.body.too_early, false);
-    assert.equal((await row(B)).body.match(/\[time changed [^\]]* by Eric\]/g).length, 2);
+    assert.equal((await row(B)).body.match(/\[time changed [^\]]* by member-6\]/g).length, 2);
     // Free now: claimed at once. A claimed card's time is not the owner's to change.
     assert.equal((await call('PUT', `/api/tasks/${B}/claim`, {})).status, 200);
     const held = await call('PUT', `/api/tasks/${B}/reschedule`, { not_before: soon });
@@ -266,7 +266,7 @@ test('task cards that wait for their time, against a real database', async (t) =
     assert.equal(r1.body.claimed_session, 'r1');
     const r2 = await call('PUT', `/api/tasks/${C}/claim`, { session_id: 'r2', scheduled_run: true });
     assert.equal(r2.status, 409);
-    assert.match(r2.body.error, /^Task already claimed by Eric since /);
+    assert.match(r2.body.error, /^Task already claimed by member-6 since /);
     assert.equal((await row(C)).claimed_session, 'r1');
     const person = await call('PUT', `/api/tasks/${C}/claim`, { session_id: 'conversation' });
     assert.equal(person.status, 200);
