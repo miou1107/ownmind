@@ -12,7 +12,7 @@ tests/account-boundaries-real-db.test.js (new)           — the notes a member 
 src/utils/pitfalls-scope.js                              — new sessionNotesOwner(user): whose session notes a caller may read. null is everyone's, for admins; otherwise the caller's own id, and 0, which is nobody, without a usable one
 src/routes/me-narrative.js                               — the notes query is limited to that id before its LIMIT 100; sections.project_friction_scope says whose they are (own or team)
 src/lib/llm-narrative.js                                 — prompt rule 5: with the scope own the notes are one person's and are not written as the team's
-client/src/pages/Portal/NarrativePage.jsx                — the heading of part 10 names the scope to a member (the wording waits for the owner's approval)
+client/src/pages/Portal/NarrativePage.jsx                — the heading of part 10 names the scope to a member
 client/src/i18n/zh.json, en.json, ja.json, en.override.json, ja.override.json — narrative.s.project_friction_own
 tests/pitfalls-privacy.test.js                           — the statement is limited for a member and not for an admin, on both routes; the prompt and the heading say whose notes they are
 

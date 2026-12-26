@@ -17,5 +17,5 @@
 - [x] tests first; each behaviour taken out again in a copy to see its test fail
 - [x] the page opened as a member and as an admin, on this version and on the one before
 - [x] CHANGELOG, FILELIST, version 1.33.25
-- [ ] The wording of the heading: the owner's call
+- [x] The wording of the heading: kept as written, the owner's call of 2026-12-26
 - [ ] Merge, tag, deploy: the owner's call. No migration.

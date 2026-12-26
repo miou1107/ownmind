@@ -77,4 +77,4 @@ to new lines: invented names and placeholder addresses.
 - A routine set up from the older recipe may stop every day at a card someone else opened. The
   refusal tells it which list to use; the recipe says to replace the prompt.
 - The scope goes into the heading, in brackets, rather than into a note under the list, so that it
-  is read first. The wording waits for the owner's approval.
+  is read first.
