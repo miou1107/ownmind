@@ -10,6 +10,10 @@
  */
 
 import { isValidFingerprint } from '../../shared/bug-fingerprints.js';
+import { redactPrivacyPatterns } from '../../shared/privacy-redact.js';
+// The one the reply check runs before a reply leaves the machine, not a second list of what a
+// key looks like: two of them is how one ends up weaker. The image copies hooks/ whole.
+import { redact } from '../../hooks/lib/redact.js';
 
 /**
  * Validate that confirm_string is the exact string "送出" (v4 design, server-side gate)
@@ -143,4 +147,97 @@ export async function isSuggestReportEligible(query, userId, fingerprint) {
     hasDeclinedRecently(query, userId, fingerprint),
   ]);
   return !inBlock && !declined;
+}
+
+const MASK = '[REDACTED]';
+/** Length of bug_reports.component (db/016). */
+const COMPONENT_MAX = 64;
+/** Nothing here looks like a secret, so if a name makes `redact` blank it, the name is why. */
+const PROBE = 'x'.repeat(24);
+
+/** Does the name in front of a value (an object's key, a CLI flag) say the value is a secret? */
+function namesSecret(name, separator) {
+  const probe = `${name}${separator}"${PROBE}"`;
+  return redact(probe) !== probe;
+}
+
+/** Every string in a JSON value, through `fn`. */
+function mapStrings(value, fn) {
+  if (typeof value === 'string') return fn(value);
+  if (Array.isArray(value)) return value.map((item) => mapStrings(item, fn));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mapStrings(item, fn)]));
+  }
+  return value;
+}
+
+const blank = (text) => (text === '' ? text : MASK);
+
+/** Every string in a JSON value, masked; numbers, booleans and null are kept as they are. */
+function maskSecrets(value, known) {
+  if (typeof value === 'string') return redact(value, known);
+  if (Array.isArray(value)) {
+    // `args: ['--api-key', 'x']`: the flag and its value are two items of the list.
+    return value.map((item, i) => {
+      const before = value[i - 1];
+      const named = typeof item === 'string' && !item.startsWith('-')
+        && typeof before === 'string' && before.startsWith('-') && namesSecret(before, ' ');
+      return named ? blank(item) : maskSecrets(item, known);
+    });
+  }
+  if (value && typeof value === 'object') {
+    // fromEntries, not assignment: the body may hold a key named "__proto__".
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => (
+      [redact(key, known), namesSecret(key, ': ') ? mapStrings(item, blank) : maskSecrets(item, known)]
+    )));
+  }
+  return value;
+}
+
+/**
+ * The parts of a problem report a person or an AI writes into, without the keys and passwords
+ * in them, for the row that is stored.
+ *
+ * A report is read by the people who fix OwnMind, and the thing being reported is often a
+ * setup file, a command or a sign-in that failed. Until v1.33.25 only the conversation was
+ * looked at, and only for e-mail addresses, phone numbers and ID numbers.
+ *
+ * Secrets first, then those labels: the other way round, the end of a password in
+ * `postgres://app:pa.ss@db.example` is read as an e-mail address and the start of it is left.
+ *
+ * Throws on what it cannot walk (a value nested too deep); the route answers 500 and stores
+ * nothing.
+ *
+ * @param {{ title: unknown, description: unknown, component?: unknown,
+ *           reproduce_input?: unknown, context_blob?: unknown }} report
+ * @param {{ secrets?: string[] }} [known] values known to be secret, masked wherever they stand.
+ *   OwnMind's own keys are plain UUIDs, which no form gives away in the middle of a sentence.
+ * @returns the same fields, masked; an absent field stays absent
+ */
+export function maskReportSecrets(report, known = {}) {
+  const out = {};
+  for (const field of ['title', 'description', 'component', 'reproduce_input', 'context_blob']) {
+    if (field in report) out[field] = maskSecrets(report[field], known);
+  }
+  if (typeof out.component === 'string' && out.component !== report.component) {
+    out.component = out.component.slice(0, COMPONENT_MAX);
+  }
+  if (Array.isArray(out.context_blob?.conversation_snippets)) {
+    out.context_blob.conversation_snippets = mapStrings(
+      out.context_blob.conversation_snippets, (text) => redactPrivacyPatterns(text).text,
+    );
+  }
+  return out;
+}
+
+/**
+ * Which fields are stored as something other than what was sent. The person confirmed the text
+ * they were shown, so the answer has to say where the stored one differs.
+ *
+ * @param {object} report what was sent
+ * @param {object} safe what maskReportSecrets made of it
+ * @returns {string[]}
+ */
+export function maskedFields(report, safe) {
+  return Object.keys(safe).filter((field) => JSON.stringify(safe[field]) !== JSON.stringify(report[field]));
 }

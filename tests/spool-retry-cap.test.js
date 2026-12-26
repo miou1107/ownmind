@@ -36,7 +36,7 @@ describe('retrySpool — drop entries after MAX_SPOOL_ATTEMPTS (v1.17.83)', () =
       res.status(500).json({ error: 'unsupported Unicode escape sequence' });
     });
     await new Promise((resolve) => {
-      server = app.listen(0, () => {
+      server = app.listen(0, '127.0.0.1', () => {
         baseUrl = `http://127.0.0.1:${server.address().port}`;
         resolve();
       });
@@ -94,7 +94,7 @@ describe('retrySpool — drop entries after MAX_SPOOL_ATTEMPTS (v1.17.83)', () =
       return res.json({ ok: true });
     });
     await new Promise((resolve) => {
-      server = app.listen(0, () => {
+      server = app.listen(0, '127.0.0.1', () => {
         baseUrl = `http://127.0.0.1:${server.address().port}`;
         resolve();
       });

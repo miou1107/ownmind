@@ -51,11 +51,11 @@ test('dashboard pane draws on desktop and terminal', async ($, on) => {
 // Windows: Claude Code started outside Git Bash has no HOME, and one started from Git Bash
 // has HOME=/c/Users/x, which native file calls cannot open. Both must read the logs and run
 // git from USERPROFILE.
-for (const home of [undefined, '/c/Users/amy']) {
+for (const home of [undefined, '/c/Users/user1']) {
   test(`reads logs from USERPROFILE on Windows (HOME=${home ?? 'unset'})`, async ($, on) => {
     const o = on as any
     const v = (x: any) => () => ({ value: x })
-    const env: Record<string, string | undefined> = { HOME: home, USERPROFILE: 'C:\\Users\\amy' }
+    const env: Record<string, string | undefined> = { HOME: home, USERPROFILE: 'C:\\Users\\user1' }
     const reads: string[] = []
     const runs: any[] = []
     o('session.start', () => ({ cwd: 'C:\\work' }))
@@ -76,9 +76,9 @@ for (const home of [undefined, '/c/Users/amy']) {
     expect(reads.length).toBeGreaterThan(0)
     // The harness runs on the test machine and resolves a path it does not recognise as
     // absolute against the plugin folder, so check what the mod asked for, not the prefix.
-    for (const p of reads) expect(p).toMatch(/C:\\Users\\amy\\\.ownmind\\logs\\[\w-]+\.jsonl$/)
-    expect(reads.some(p => p.endsWith('C:\\Users\\amy\\.ownmind\\logs\\compliance.jsonl'))).toBe(true)
-    expect(runs[0]?.init?.cwd).toBe('C:\\Users\\amy\\.ownmind')
+    for (const p of reads) expect(p).toMatch(/C:\\Users\\user1\\\.ownmind\\logs\\[\w-]+\.jsonl$/)
+    expect(reads.some(p => p.endsWith('C:\\Users\\user1\\.ownmind\\logs\\compliance.jsonl'))).toBe(true)
+    expect(runs[0]?.init?.cwd).toBe('C:\\Users\\user1\\.ownmind')
   })
 }
 

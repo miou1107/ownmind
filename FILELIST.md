@@ -1,5 +1,54 @@
 # OwnMind 檔案結構
 
+## v1.33.25 修改（2026-12-26，同仁的「整體分析」只包含自己的工作紀錄；排程只領同仁自己開的卡；問題回報先遮掉密碼和金鑰；修改密碼的次數限制；個資掃描沒有讀到內容就失敗）
+
+package.json, package-lock.json                          — version 1.33.25
+README.md, docs/README.zh-TW.md, docs/README.ja.md       — current version v1.33.25
+openspec/changes/v1.33.25-what-one-account-may-reach/ (new) — proposal, spec, tasks
+tests/account-boundaries-real-db.test.js (new)           — the notes a member gets, the masking of a problem report and the limit on wrong passwords, end to end: the real app, its auth and a real Postgres
+
+### 同仁打開「整體分析」，只會收到自己寫的工作紀錄
+
+src/utils/pitfalls-scope.js                              — new sessionNotesOwner(user): whose session notes a caller may read. null is everyone's, for admins; otherwise the caller's own id, and 0, which is nobody, without a usable one
+src/routes/me-narrative.js                               — the notes query is limited to that id before its LIMIT 100; sections.project_friction_scope says whose they are (own or team)
+src/lib/llm-narrative.js                                 — prompt rule 5: with the scope own the notes are one person's and are not written as the team's
+client/src/pages/Portal/NarrativePage.jsx                — the heading of part 10 names the scope to a member (the wording waits for the owner's approval)
+client/src/i18n/zh.json, en.json, ja.json, en.override.json, ja.override.json — narrative.s.project_friction_own
+tests/pitfalls-privacy.test.js                           — the statement is limited for a member and not for an admin, on both routes; the prompt and the heading say whose notes they are
+
+### AI 照排程自動領任務卡時，只會領同仁自己開的卡
+
+src/routes/tasks.js                                      — a claim with scheduled_run takes only a card the calling account opened; someone else's is refused with a message of its own, before its time and its holder are looked at; the list takes mine and project together, so older cards of other projects cannot push one off its 50 rows
+mcp/index.js                                             — ownmind_task_list sends both; the descriptions of the list and the claim
+docs/task-runner.md                                      — the daily routine lists the account's own cards in its project; what to do with a routine set up before this version
+tests/task-not-before.test.js, tests/task-not-before-real-db.test.js, tests/tasks.test.js — the claim and its refusals, the list, both prompts
+tests/mcp-request-content.test.js (new)                  — a real MCP client against a stub server: what the list and the problem report send
+
+### 同仁送出問題回報時，OwnMind 會先遮掉密碼和金鑰再存
+
+src/utils/bug-report-helpers.js                          — new maskReportSecrets (title, description, component, reproduce input and the whole context, through hooks/lib/redact.js; a value under a name that says it is a secret is masked whole; component is cut to its column) and maskedFields (which fields are stored otherwise than they were sent)
+src/routes/bug-reports.js                                — stores the masked report only, with the credential of the request as a known secret; answers with masked_fields; masking that fails is a 500 and stores nothing, as before
+hooks/lib/redact.js                                      — a name may be two words: "API key: ...", "access key = ..."
+mcp/index.js                                             — ownmind_report_bug: write what a key was for and never its value, and tell the person which fields were changed; a context_summary sent as text stays text
+tests/bug-report-helpers.test.js, tests/redact-strength.test.js — what is masked and what stays as written
+
+### 修改密碼時，舊密碼輸入錯 10 次，最久要等 15 分鐘才能再試
+
+src/middleware/password-check-limiter.js (new)           — passwordCheckLimiter: ten wrong current passwords in fifteen minutes for one account, counted together for both routes; wrongCurrentPassword(res) gives the answer and counts it
+src/routes/me.js, src/routes/admin.js                    — both routes that change a password run behind it
+tests/password-check-limiter.test.js (new)               — the count, what does not count, another account at the same address, and the default numbers
+tests/console-session-token.test.js, tests/me-change-password-status.test.js — the wrong-password answer is still a 400, now given in one place
+
+### 提交前的個資掃描，沒有讀到內容時會顯示失敗
+
+scripts/privacy-scan.js                                  — fails when nothing was read or less than git counts; --since <ref> for commits made already; names files that are not text; a listed name right after an escape such as \n is found; the user's own diff settings do not change what is read
+tests/privacy-scan.test.js                               — the script itself in a repository of its own, with a term list of its own
+
+### 測試和文件用的假資料，測試伺服器的位址
+
+CHANGELOG.md, docs/, openspec/changes/, mods/, tests/, shared/session-lessons.js, scripts/install-helpers/ensure-monitor-mod.cjs — invented names and placeholder addresses throughout (only comments in shared/ and scripts/)
+tests/helpers/app-server.js and the 11 test files that start a server themselves — listen on 127.0.0.1: on the wildcard address two files running at once could be given the same port
+
 ## v1.33.24 修改（2026-12-25，任務卡可以寫「幾點後才能做」和延後，issue #242 第一部分；發版、提交與安裝提醒的五項修正，問題回報 #33）
 
 package.json, package-lock.json                          — version 1.33.24

@@ -9,7 +9,7 @@ says:
 That announces a mechanism. It does not tell a member a single thing they can go and do.
 
 The case that opened the issue, 2026-08-11: a team standard for publishing a page to
-`pages.fontrip.com` was uploaded, and from then on any member's AI would carry out the whole
+`pages.example.com` was uploaded, and from then on any member's AI would carry out the whole
 flow if they said 「幫我發 pages」. **Unless somebody told them out loud, no member would ever
 learn that.** The tip line is the only surface the product speaks on every day, and it was
 spending that surface on the existence of the mechanism.
@@ -19,7 +19,7 @@ spending that surface on the existence of the mechanism.
 The issue's first draft did exactly that. Rendered against the real account it produces:
 
 ```
-Tip: 你們公司有一條規範「發布網頁到 pages.fontrip.com」，直接開口叫我做就行
+Tip: 你們公司有一條規範「發布網頁到 pages.example.com」，直接開口叫我做就行
 Tip: 你們公司有一條規範「不要 blind edit」，直接開口叫我做就行
 Tip: 你們公司有一條規範「pages 發布工具 pages.py 全文（配合「發布網頁到 pages.」，直接開口叫我做就行
 ```
@@ -30,7 +30,7 @@ Two problems, both measured on the production account (32 standards, 2026-08-12)
 |---|---|---|---|
 | discipline — how the AI works | 不要 blind edit, 修 bug 先寫重現測試 | 17 | no — nobody asks for it |
 | content — what the AI reads | pages.py 全文, 各種重點摘要 | 8 | no — not written for people |
-| capability — what a user can ask for | 發布網頁到 pages.fontrip.com | 6 | yes |
+| capability — what a user can ask for | 發布網頁到 pages.example.com | 6 | yes |
 
 So five titles in six are noise. And a title is not a line of copy: it is written to be
 recognised by whoever manages the standards, which is why one of them reads

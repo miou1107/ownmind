@@ -255,6 +255,7 @@
   "narrative.s.compliance": "アイアンルールが守られているか",
   "narrative.s.project_ranking": "プロジェクト別の活動量ランキング",
   "narrative.s.project_friction": "各プロジェクトでよくつまずくこと",
+  "narrative.s.project_friction_own": "各プロジェクトでよくつまずくこと（自分の作業記録のみ）",
   "narrative.s.insights": "管理者向けの観察",
   "narrative.s.next_actions": "次に取るべき行動",
   "pitfalls.title": "つまずき記録",

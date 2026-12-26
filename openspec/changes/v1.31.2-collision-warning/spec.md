@@ -29,9 +29,9 @@ THEN no query returns them, and the daily cleanup job deletes them.
 
 ## What the server answers
 
-GIVEN Amiee touched `idaytour / src/order` 12 minutes ago and Vin touches the same
+GIVEN member-1 touched `idaytour / src/order` 12 minutes ago and Vin touches the same
 WHEN Vin's hook posts
-THEN the answer is `{ others: [{ name: "Amiee", minutes_ago: 12 }] }`.
+THEN the answer is `{ others: [{ name: "member-1", minutes_ago: 12 }] }`.
 
 GIVEN the only other touch is Vin's own second session
 THEN `others` is empty — a person does not collide with themself.
@@ -44,12 +44,12 @@ THEN `others` is empty.
 
 ## What the hook prints
 
-GIVEN `others` names Amiee for `src/order`
+GIVEN `others` names member-1 for `src/order`
 WHEN the hook answers the tool call
-THEN `additionalContext` carries one line naming Amiee, the directory, the project and the
+THEN `additionalContext` carries one line naming member-1, the directory, the project and the
 minutes, and asking the AI to tell the user once.
 
-GIVEN the same (Amiee, src/order) pair was already printed in this session
+GIVEN the same (member-1, src/order) pair was already printed in this session
 THEN no line is printed again.
 
 GIVEN the server answers anything but 200, or does not answer within 3 seconds

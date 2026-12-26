@@ -25,7 +25,7 @@ one no existing tool covers.
 3. **The answer names who else is there.** The same request returns every *other* member
    who touched the same project and directory in the last 2 hours: name, how long ago, and
    their session's project. The hook prints one line as `additionalContext`:
-   `OwnMind: Amiee is also editing order/ in idaytour (12 minutes ago). Mention it to the
+   `OwnMind: member-1 is also editing order/ in idaytour (12 minutes ago). Mention it to the
    user once.` — once per (member, dir) per session, so it does not nag.
 4. **A line on the team stats page** (`/team/stats`, admin+): overlaps in the last 24 hours,
    so a lead can see the pattern without being in the conversation.

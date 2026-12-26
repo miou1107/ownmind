@@ -79,10 +79,10 @@ describe('isValidTouch — the server refuses what the client would never send',
 
 describe('renderOverlapLine — one line, model-facing, asks the AI to tell the person once', () => {
   it('names everyone with minutes, and the place', () => {
-    const line = renderOverlapLine([{ name: 'Amiee', minutes_ago: 12 }, { name: 'Eric', minutes_ago: 90.4 }], { project: 'idaytour', dir: 'src/order' }, '1.31.1');
+    const line = renderOverlapLine([{ name: 'member-1', minutes_ago: 12 }, { name: 'member-2', minutes_ago: 90.4 }], { project: 'idaytour', dir: 'src/order' }, '1.31.1');
     assert.match(line, /^\[OwnMind v1\.31\.1\]/);
-    assert.match(line, /Amiee \(12 min ago\)/);
-    assert.match(line, /Eric \(90 min ago\)/);
+    assert.match(line, /member-1 \(12 min ago\)/);
+    assert.match(line, /member-2 \(90 min ago\)/);
     assert.match(line, /src\/order\/ in idaytour/);
     assert.match(line, /Tell the user once/);
   });
@@ -139,7 +139,7 @@ describe('touchReport — the hook half, with the network injected', () => {
     const calls = [];
     const post = async (url, key, body) => {
       calls.push({ url, key, body });
-      return { status: 200, body: JSON.stringify({ others: [{ name: 'Amiee', minutes_ago: 12 }] }) };
+      return { status: 200, body: JSON.stringify({ others: [{ name: 'member-1', minutes_ago: 12 }] }) };
     };
     const base = {
       apiKey: 'k', apiUrl: 'http://api.test', sessionId: 's1', version: '1.31.1', home, post,
@@ -152,7 +152,7 @@ describe('touchReport — the hook half, with the network injected', () => {
     const { calls, base, done } = setup();
     try {
       const line = await touchReport(base);
-      assert.match(line, /Amiee \(12 min ago\)/);
+      assert.match(line, /member-1 \(12 min ago\)/);
       assert.equal(calls.length, 1);
       assert.equal(calls[0].url, 'http://api.test/api/activity/touch');
       assert.deepEqual(calls[0].body, { project: 'idaytour', dir: 'src/order', session_id: 's1' });
@@ -215,11 +215,11 @@ describe('mergeOverlapIntoEnvelope — one envelope for the AI', () => {
   const deny = JSON.stringify({ decision: 'block', reason: 'no', hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny' } });
 
   it('appends to the reminder, stands alone without one, and leaves a deny untouched', () => {
-    const merged = JSON.parse(mergeOverlapIntoEnvelope(reminder, 'Amiee is here'));
-    assert.equal(merged.hookSpecificOutput.additionalContext, 'rules: 2\nAmiee is here');
-    const alone = JSON.parse(mergeOverlapIntoEnvelope('', 'Amiee is here'));
-    assert.equal(alone.hookSpecificOutput.additionalContext, 'Amiee is here');
-    assert.equal(mergeOverlapIntoEnvelope(deny, 'Amiee is here'), deny);
+    const merged = JSON.parse(mergeOverlapIntoEnvelope(reminder, 'member-1 is here'));
+    assert.equal(merged.hookSpecificOutput.additionalContext, 'rules: 2\nmember-1 is here');
+    const alone = JSON.parse(mergeOverlapIntoEnvelope('', 'member-1 is here'));
+    assert.equal(alone.hookSpecificOutput.additionalContext, 'member-1 is here');
+    assert.equal(mergeOverlapIntoEnvelope(deny, 'member-1 is here'), deny);
     assert.equal(mergeOverlapIntoEnvelope(reminder, ''), reminder);
     assert.equal(mergeOverlapIntoEnvelope('', ''), '');
     assert.equal(mergeOverlapIntoEnvelope('not json', 'x'), 'not json');
@@ -273,7 +273,7 @@ function buildApp(query) {
 
 function request(app, method, path, body) {
   return new Promise((resolve, reject) => {
-    const server = app.listen(0, () => {
+    const server = app.listen(0, '127.0.0.1', () => {
       const port = server.address().port;
       const payload = body === undefined ? null : JSON.stringify(body);
       const req = http.request({ host: '127.0.0.1', port, method, path,
@@ -292,10 +292,10 @@ function request(app, method, path, body) {
 
 describe('POST /api/activity/touch', () => {
   it('upserts my touch and answers the others in the window', async () => {
-    const q = scriptedQuery([[], [{ name: 'Amiee', minutes_ago: '12' }]]);
+    const q = scriptedQuery([[], [{ name: 'member-1', minutes_ago: '12' }]]);
     const r = await request(buildApp(q), 'POST', '/api/activity/touch', { project: 'idaytour', dir: 'src/order', session_id: 's1' });
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body, { others: [{ name: 'Amiee', minutes_ago: 12 }] });
+    assert.deepEqual(r.body, { others: [{ name: 'member-1', minutes_ago: 12 }] });
     const [upsert, select] = q.calls;
     assert.match(upsert.text, /ON CONFLICT \(user_id, project, dir, session_id\)/);
     assert.deepEqual(upsert.values, [7, 'idaytour', 'src/order', 's1']);
@@ -322,7 +322,7 @@ describe('POST /api/activity/touch', () => {
 
 describe('GET /api/activity/touch/overlaps', () => {
   it('answers the pairs of the last day', async () => {
-    const row = { project: 'idaytour', dir: 'src/order', first_name: 'Amiee', second_name: 'Vin', last_seen: '2026-10-03T10:00:00Z' };
+    const row = { project: 'idaytour', dir: 'src/order', first_name: 'member-1', second_name: 'Vin', last_seen: '2026-10-03T10:00:00Z' };
     const q = scriptedQuery([[row]]);
     const r = await request(buildApp(q), 'GET', '/api/activity/touch/overlaps');
     assert.equal(r.status, 200);

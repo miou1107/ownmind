@@ -95,12 +95,13 @@ const XML_ELEMENT = /(<([\w:.-]{0,40}(?:password|passwd|secret|token|api[_-]?key
 /**
  * The keyword, up to 40 word characters that follow it (`api_key_v2`, `secret_access_key`;
  * `OWNMIND_API_KEY` matches on its `API_KEY`), an optional closing quote — escaped too, since
- * logs and `JSON.stringify` output carry `\"api_key\": \"…\"` — then the separator.
+ * logs and `JSON.stringify` output carry `\"api_key\": \"…\"` — then the separator. The words of a name
+ * may have a space between them: "API key: …" is how people write one in a sentence or a report.
  *
  * The 40 is a performance bound, not a style choice: unbounded, every keyword in a long word
  * run scanned to its end and gave up there, which is quadratic.
  */
-const KEYWORDS = String.raw`(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|account[_-]?key|credential|auth[_-]?key|session[_-]?key|ownmind[_-]?key)`;
+const KEYWORDS = String.raw`(?:password|passwd|passphrase|pwd|secret|token|api[ _-]?key|access[ _-]?key|private[ _-]?key|account[ _-]?key|credential|auth[ _-]?key|session[ _-]?key|ownmind[ _-]?key)`;
 const CJK_KEYWORDS = String.raw`(?:密碼|密鑰|金鑰|口令)`;
 const SEPARATOR = String.raw`(?:=>|[:=：](?!=))`;
 /**

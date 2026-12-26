@@ -74,7 +74,7 @@ describe('normalizeLinks and normalizeTaskDone', () => {
 
 function authAs(user) { return (req, res, next) => { req.user = user; next(); }; }
 const VIN = { id: 7, name: 'Vin', role: 'user' };
-const ERIC = { id: 2, name: 'Eric', role: 'admin' };
+const MEMBER2 = { id: 2, name: 'member-2', role: 'admin' };
 
 function scriptedQuery(answers) {
   const calls = [];
@@ -97,7 +97,7 @@ function buildApp(query, user = VIN) {
 
 function request(app, method, path, body) {
   return new Promise((resolve, reject) => {
-    const server = app.listen(0, () => {
+    const server = app.listen(0, '127.0.0.1', () => {
       const port = server.address().port;
       const payload = body === undefined ? null : JSON.stringify(body);
       const req = http.request({ host: '127.0.0.1', port, method, path,
@@ -150,6 +150,13 @@ describe('GET /api/tasks', () => {
     assert.match(q.calls[0].text, /NOT IN \('done', 'reviewed', 'dropped'\)/);
   });
 
+  it('mine with a project: only this person\'s cards there, so fifty older ones elsewhere do not hide one', async () => {
+    const q = scriptedQuery([[]]);
+    await request(buildApp(q), 'GET', '/api/tasks?mine=true&project=om');
+    assert.match(q.calls[0].text, /\(t\.user_id = \$1 OR t\.claimed_by = \$1\) AND t\.status NOT IN \('done', 'reviewed', 'dropped'\) AND t\.project = \$2/);
+    assert.deepEqual(q.calls[0].values, [7, 'om']);
+  });
+
   it('mine with closed=month: the cards I closed this month, newest first (v1.33.0)', async () => {
     const q = scriptedQuery([[]]);
     await request(buildApp(q), 'GET', '/api/tasks?mine=true&full=true&closed=month');
@@ -164,13 +171,13 @@ describe('GET /api/tasks', () => {
     const denied = await request(buildApp(q, VIN), 'GET', '/api/tasks?all=true');
     assert.equal(denied.status, 403);
     assert.equal(q.calls.length, 0);
-    const ok = await request(buildApp(q, ERIC), 'GET', '/api/tasks?all=true&status=done');
+    const ok = await request(buildApp(q, MEMBER2), 'GET', '/api/tasks?all=true&status=done');
     assert.equal(ok.status, 200);
     assert.match(q.calls[0].text, /t\.is_private = FALSE/);
     // Postgres refuses a parameter the statement never references; the all branch does not
     // filter on the caller, so the caller's id must not be sent.
     assert.deepEqual(q.calls[0].values, ['done']);
-    await request(buildApp(q, ERIC), 'GET', '/api/tasks?all=true');
+    await request(buildApp(q, MEMBER2), 'GET', '/api/tasks?all=true');
     assert.deepEqual(q.calls[1].values, []);
   });
 
@@ -199,12 +206,12 @@ describe('PUT /api/tasks/:id/claim', () => {
   });
 
   it('answers 409 naming the holder when someone else has it', async () => {
-    const q = scriptedQuery([[], [{ ...OPEN, status: 'claimed', claimed_by: 2, holder_name: 'Eric', claimed_at: 'x' }]]);
+    const q = scriptedQuery([[], [{ ...OPEN, status: 'claimed', claimed_by: 2, holder_name: 'member-2', claimed_at: 'x' }]]);
     const r = await request(buildApp(q), 'PUT', '/api/tasks/12/claim', {});
     assert.equal(r.status, 409);
-    assert.equal(r.body.claimed_by, 'Eric');
+    assert.equal(r.body.claimed_by, 'member-2');
     // The MCP relays `error` and nothing beside it, so the name has to be in the sentence.
-    assert.match(r.body.error, /claimed by Eric/);
+    assert.match(r.body.error, /claimed by member-2/);
   });
 
   it('answers 404 for a private card of someone else, and for a bad id', async () => {
@@ -228,7 +235,7 @@ describe('PUT /api/tasks/:id/done and /drop', () => {
   });
 
   it('done: 403 for a card held by someone else, 400 without a result', async () => {
-    const q = scriptedQuery([[], [{ ...OPEN, status: 'claimed', claimed_by: 2, holder_name: 'Eric' }]]);
+    const q = scriptedQuery([[], [{ ...OPEN, status: 'claimed', claimed_by: 2, holder_name: 'member-2' }]]);
     const r = await request(buildApp(q), 'PUT', '/api/tasks/12/done', { result: 'x', evidence: EVIDENCE });
     assert.equal(r.status, 403);
     assert.equal((await request(buildApp(scriptedQuery([])), 'PUT', '/api/tasks/12/done', {})).status, 400);
@@ -262,7 +269,7 @@ describe('PUT /api/tasks/:id/review', () => {
   it('a non-owner member may not; an admin may; a card not done is 409', async () => {
     const other = { ...OPEN, user_id: 99, status: 'done' };
     assert.equal((await request(buildApp(scriptedQuery([[other]]), VIN), 'PUT', '/api/tasks/12/review', {})).status, 403);
-    assert.equal((await request(buildApp(scriptedQuery([[other], [{ id: 12 }]]), ERIC), 'PUT', '/api/tasks/12/review', {})).status, 200);
+    assert.equal((await request(buildApp(scriptedQuery([[other], [{ id: 12 }]]), MEMBER2), 'PUT', '/api/tasks/12/review', {})).status, 200);
     assert.equal((await request(buildApp(scriptedQuery([[OPEN]]), VIN), 'PUT', '/api/tasks/12/review', {})).status, 409);
   });
 });
@@ -286,7 +293,7 @@ describe('PUT /api/tasks/:id/reopen', () => {
   it('a stranger may not; an admin may; a card that is not closed is 409; a bad id is 404', async () => {
     const other = { ...OPEN, user_id: 99, status: 'reviewed' };
     assert.equal((await request(buildApp(scriptedQuery([[other]]), VIN), 'PUT', '/api/tasks/12/reopen', {})).status, 403);
-    assert.equal((await request(buildApp(scriptedQuery([[other], [{ id: 12, status: 'open' }]]), ERIC), 'PUT', '/api/tasks/12/reopen', {})).status, 200);
+    assert.equal((await request(buildApp(scriptedQuery([[other], [{ id: 12, status: 'open' }]]), MEMBER2), 'PUT', '/api/tasks/12/reopen', {})).status, 200);
     assert.equal((await request(buildApp(scriptedQuery([[OPEN]]), VIN), 'PUT', '/api/tasks/12/reopen', {})).status, 409);
     assert.equal((await request(buildApp(scriptedQuery([[]]), VIN), 'PUT', '/api/tasks/12/reopen', {})).status, 404);
     assert.equal((await request(buildApp(scriptedQuery([]), VIN), 'PUT', '/api/tasks/abc/reopen', {})).status, 404);
@@ -321,12 +328,12 @@ describe('renderSessionContext — the Task cards block', () => {
   it('lists the cards with who holds them and how to take one', () => {
     const out = renderSessionContext({ ...base, tasks: { project: 'om', cards: [
       { id: 12, title: 'fix login', status: 'claimed', holder: 'you' },
-      { id: 15, title: 'coupon', status: 'claimed', holder: 'Amiee' },
+      { id: 15, title: 'coupon', status: 'claimed', holder: 'member-1' },
       { id: 16, title: 'csv', status: 'open', holder: null },
     ] } });
     assert.match(out, /## Task cards \(om\)/);
     assert.match(out, /- #12 — claimed by you — fix login/);
-    assert.match(out, /- #15 — claimed by Amiee — coupon/);
+    assert.match(out, /- #15 — claimed by member-1 — coupon/);
     assert.match(out, /- #16 — csv/);
     assert.match(out, /ownmind_task_claim/);
     // v1.33.0: done closes the card, with evidence; nobody reviews it in the console.
@@ -370,7 +377,7 @@ describe('every statement the router sends references exactly the parameters it 
 
   it('holds for every list, claim, done, drop and review', async () => {
     const q = scriptedQuery(Array.from({ length: 20 }, () => [{ ...OPEN, status: 'done' }]));
-    const app = buildApp(q, ERIC);
+    const app = buildApp(q, MEMBER2);
     await request(app, 'GET', '/api/tasks?project=om');
     await request(app, 'GET', '/api/tasks?mine=true');
     await request(app, 'GET', '/api/tasks?mine=true&full=true&closed=month');
@@ -391,7 +398,7 @@ describe('fetchProjectTasks — the hook asks for cards outside the cache', () =
   it('asks by project, puts this person first, cuts to five, says who holds what', async () => {
     const rows = [
       { id: 1, title: 'a', status: 'open', claimed_by: null, holder_name: null, held_by_me: false },
-      { id: 2, title: 'b', status: 'claimed', claimed_by: 2, holder_name: 'Eric', held_by_me: false },
+      { id: 2, title: 'b', status: 'claimed', claimed_by: 2, holder_name: 'member-2', held_by_me: false },
       { id: 3, title: 'c', status: 'claimed', claimed_by: 7, holder_name: 'Vin', held_by_me: true },
       { id: 4, title: 'd', status: 'open' }, { id: 5, title: 'e', status: 'open' }, { id: 6, title: 'f', status: 'open' },
     ];
@@ -402,7 +409,7 @@ describe('fetchProjectTasks — the hook asks for cards outside the cache', () =
     assert.equal(r.project, 'om');
     assert.equal(r.cards.length, 5);
     assert.deepEqual(r.cards[0], { id: 3, title: 'c', status: 'claimed', holder: 'you' });
-    assert.deepEqual(r.cards[2], { id: 2, title: 'b', status: 'claimed', holder: 'Eric' });
+    assert.deepEqual(r.cards[2], { id: 2, title: 'b', status: 'claimed', holder: 'member-2' });
   });
 
   it('answers null without a project, without credentials, on a non-200 and on a thrown fetch', async () => {

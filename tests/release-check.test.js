@@ -124,12 +124,12 @@ describe('buildReleaseReport — one blocking check, everything else to read', (
     const offline = buildReleaseReport(facts(), null).lines.join('\n');
     assert.match(offline, /could not reach its server/);
     const online = buildReleaseReport(facts(), {
-      cards: { pending: [{ id: 15, title: 'coupon', status: 'done', holder: 'Amiee' }], ready: [{ id: 12 }] },
+      cards: { pending: [{ id: 15, title: 'coupon', status: 'done', holder: 'member-1' }], ready: [{ id: 12 }] },
       lessons: { new: 3 },
       standards: [{ title: 'idaytour 打 tag 前先確認分支沒落後 master', content: 'line one\nline two' }],
     }).lines.join('\n');
     assert.match(online, /cards: 1 reviewed, 1 not yet/);
-    assert.match(online, /#15 done \(Amiee\) — coupon/);
+    assert.match(online, /#15 done \(member-1\) — coupon/);
     assert.match(online, /lessons: 3 from this project/);
     assert.match(online, /## idaytour 打 tag 前先確認分支沒落後 master/);
     assert.match(online, /    line two/);
@@ -385,7 +385,7 @@ function buildApp(query) {
 }
 function request(app, method, path, body) {
   return new Promise((resolve, reject) => {
-    const server = app.listen(0, () => {
+    const server = app.listen(0, '127.0.0.1', () => {
       const port = server.address().port;
       const payload = body === undefined ? null : JSON.stringify(body);
       const req = http.request({ host: '127.0.0.1', port, method, path,
@@ -405,7 +405,7 @@ function request(app, method, path, body) {
 describe('GET /api/release/check', () => {
   it('splits the milestone cards into ready and pending, counts lessons since, returns standards in full', async () => {
     const q = scriptedQuery([
-      [{ id: 12, title: 'a', status: 'reviewed', holder: null }, { id: 15, title: 'b', status: 'done', holder: 'Amiee' }],
+      [{ id: 12, title: 'a', status: 'reviewed', holder: null }, { id: 15, title: 'b', status: 'done', holder: 'member-1' }],
       [{ n: 3 }],
       [{ id: 1, title: 'S', content: 'full text', tags: ['trigger:deploy'] }],
     ]);

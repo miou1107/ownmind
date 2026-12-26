@@ -55,7 +55,7 @@
 - [x] Tests now assert that every `ownmind_*` name in the guidance exists in the tool list —
       the old ones passed against `ownmind_search_standards({ uuid })`
 - [x] Measured the reviewer's claim that the `[團隊] ` prefix breaks the search: it does not.
-      `[團隊] 發布網頁到 pages.fontrip.com`, `公司 pages` and `legacy-server.example` all resolve
+      `[團隊] 發布網頁到 pages.example.com`, `公司 pages` and `legacy-server.example` all resolve
 - [x] Version numbers out of AI-facing headings
 - [x] "No payload grows" corrected — it grows by 621 bytes on a minimal fixture
 

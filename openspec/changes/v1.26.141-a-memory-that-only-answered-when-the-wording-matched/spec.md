@@ -7,7 +7,7 @@ company-specific term it does not recognise appears, before answering or startin
 
 ### Scenario: the user's wording matches a title
 
-- **GIVEN** memory holds a standard titled 「發布網頁到 pages.fontrip.com」
+- **GIVEN** memory holds a standard titled 「發布網頁到 pages.example.com」
 - **WHEN** the user says 「發 pages」
 - **THEN** the standard is looked up before any work begins
 

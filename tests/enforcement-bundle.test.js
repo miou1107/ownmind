@@ -28,7 +28,7 @@ const ROWS = [
       enforcement: {
         keywords: ['company host', 'onboarding'],
         guard: {
-          repo_match: 'fontrip-agentic-process-automation',
+          repo_match: 'example-agentic-process-automation',
           paths: ['ci/**', '.gitlab-ci.yml'],
           owner: 'member-6',
         },
@@ -76,7 +76,7 @@ test('selectors are flat: no metadata wrapper survives', () => {
   const s412 = selectors.find((s) => s.id === 412);
   assert.equal(s412.metadata, undefined);
   assert.deepEqual(s412.keywords, ['company host', 'onboarding']);
-  assert.equal(s412.repo_match, 'fontrip-agentic-process-automation');
+  assert.equal(s412.repo_match, 'example-agentic-process-automation');
   assert.equal(selectors.find((s) => s.id === 125).always_check, true);
 });
 

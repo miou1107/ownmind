@@ -258,19 +258,19 @@ describe('ensure-monitor-mod.cjs — executed as a process, against real files',
 });
 
 describe('ensure-monitor-mod.cjs — Windows, run from this machine with --platform win32', () => {
-  const win = (settings, ownmindDir = 'C:\\Users\\amy\\.ownmind') => {
+  const win = (settings, ownmindDir = 'C:\\Users\\user1\\.ownmind') => {
     const s = sandbox(settings);
     const out = execFileSync(process.execPath, [
       SCRIPT, '--settings', s.settingsPath, '--ownmind-dir', ownmindDir,
-      '--home', 'C:\\Users\\amy', '--platform', 'win32',
+      '--home', 'C:\\Users\\user1', '--platform', 'win32',
     ], { encoding: 'utf8' }).trim();
     return { out, env: read(s.settingsPath).env, s };
   };
-  const MOD = 'C:\\Users\\amy\\.ownmind\\mods\\ownmind-monitor';
-  const WRAP = 'C:\\Users\\amy\\.ownmind\\mods\\wrapup-check';
+  const MOD = 'C:\\Users\\user1\\.ownmind\\mods\\ownmind-monitor';
+  const WRAP = 'C:\\Users\\user1\\.ownmind\\mods\\wrapup-check';
   // On a path that is not on this disk the helper cannot see which folders exist, so all three
   // mods count as present.
-  const PEND = 'C:\\Users\\amy\\.ownmind\\mods\\pending-items';
+  const PEND = 'C:\\Users\\user1\\.ownmind\\mods\\pending-items';
 
   it('uses Windows paths and joins folders with ;', () => {
     const { out, env } = win({ env: { CLAUDE_CODE_PLUGIN_DIRS: 'D:\\plugins\\mine' } });
@@ -280,14 +280,14 @@ describe('ensure-monitor-mod.cjs — Windows, run from this machine with --platf
     assert.equal(env.CLAUDE_CODE_ENABLE_FUNCTION_HOOKS, '1');
   });
 
-  it('turns a Git Bash home (/c/Users/amy) into a native path', () => {
-    const { env } = win({}, '/c/Users/amy/.ownmind');
+  it('turns a Git Bash home (/c/Users/user1) into a native path', () => {
+    const { env } = win({}, '/c/Users/user1/.ownmind');
     assert.equal(env.CLAUDE_CODE_PLUGIN_DIRS, `${MOD};${WRAP};${PEND}`);
   });
 
   it('migrates the hand-installed copies, any slash direction or letter case', () => {
     const { env } = win({ env: {
-      CLAUDE_CODE_PLUGIN_DIRS: 'd:\\x;~/.claude/mods/ownmind-monitor;c:/users/AMY/.claude/mods/wrapup-check\\',
+      CLAUDE_CODE_PLUGIN_DIRS: 'd:\\x;~/.claude/mods/ownmind-monitor;c:/users/USER1/.claude/mods/wrapup-check\\',
     } });
     assert.equal(env.CLAUDE_CODE_PLUGIN_DIRS, `d:\\x;${MOD};${WRAP};${PEND}`);
   });
@@ -299,7 +299,7 @@ describe('ensure-monitor-mod.cjs — Windows, run from this machine with --platf
       CLAUDE_CODE_ENABLE_FUNCTION_HOOKS: '1',
     } };
     const r = ensureMods(settings, {
-      ownmindDir: 'C:\\Users\\amy\\.ownmind', home: 'C:\\Users\\amy', platform: 'win32', optOut: [MONITOR],
+      ownmindDir: 'C:\\Users\\user1\\.ownmind', home: 'C:\\Users\\user1', platform: 'win32', optOut: [MONITOR],
     });
     assert.equal(r.statuses[MONITOR], 'opted_out');
     assert.equal(r.settings.env.CLAUDE_CODE_PLUGIN_DIRS, `D:\\x;${WRAP};${PEND}`);
@@ -308,12 +308,12 @@ describe('ensure-monitor-mod.cjs — Windows, run from this machine with --platf
   it('the single-mod transform is still exported and leaves the other mod alone', () => {
     const settings = { env: { CLAUDE_CODE_PLUGIN_DIRS: `D:\\x;${MOD};${WRAP}`, CLAUDE_CODE_ENABLE_FUNCTION_HOOKS: '1' } };
     const r = ensureMonitorMod(settings, {
-      ownmindDir: 'C:\\Users\\amy\\.ownmind', home: 'C:\\Users\\amy', platform: 'win32', optOut: true,
+      ownmindDir: 'C:\\Users\\user1\\.ownmind', home: 'C:\\Users\\user1', platform: 'win32', optOut: true,
     });
     assert.equal(r.status, 'opted_out');
     assert.equal(r.settings.env.CLAUDE_CODE_PLUGIN_DIRS, `D:\\x;${WRAP}`);
     const again = ensureMonitorMod({ env: { CLAUDE_CODE_PLUGIN_DIRS: `~/.claude/mods/wrapup-check` } }, {
-      ownmindDir: 'C:\\Users\\amy\\.ownmind', home: 'C:\\Users\\amy', platform: 'win32', optOut: false,
+      ownmindDir: 'C:\\Users\\user1\\.ownmind', home: 'C:\\Users\\user1', platform: 'win32', optOut: false,
     });
     assert.equal(again.status, 'installed');
     assert.equal(again.settings.env.CLAUDE_CODE_PLUGIN_DIRS, `~/.claude/mods/wrapup-check;${MOD}`,
@@ -323,8 +323,8 @@ describe('ensure-monitor-mod.cjs — Windows, run from this machine with --platf
   it('is idempotent on Windows too', () => {
     const first = win({});
     const again = execFileSync(process.execPath, [
-      SCRIPT, '--settings', first.s.settingsPath, '--ownmind-dir', 'C:\\Users\\amy\\.ownmind',
-      '--home', 'C:\\Users\\amy', '--platform', 'win32',
+      SCRIPT, '--settings', first.s.settingsPath, '--ownmind-dir', 'C:\\Users\\user1\\.ownmind',
+      '--home', 'C:\\Users\\user1', '--platform', 'win32',
     ], { encoding: 'utf8' }).trim();
     assert.equal(again, line('unchanged', 'unchanged', 'unchanged'));
   });

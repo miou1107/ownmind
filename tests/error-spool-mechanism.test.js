@@ -114,7 +114,7 @@ describe('drainErrorSpool — self-check uploads files from errors/ and deletes 
     app.use(express.json());
     app.post('/api/debug/install-check', handler);
     return new Promise((resolve, reject) => {
-      const server = app.listen(0, async () => {
+      const server = app.listen(0, '127.0.0.1', async () => {
         const url = `http://127.0.0.1:${server.address().port}`;
         try {
           const result = await fn(url);

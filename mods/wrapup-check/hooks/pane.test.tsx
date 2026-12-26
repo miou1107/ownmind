@@ -162,7 +162,7 @@ test('words that only look like a wrap-up do not trigger it', async ($, on) => {
   ;(on as any)('prompt.submit', (_: any, e: any) => ({ text: e.text }))
   for (const text of [
     '幫我看一下這張單',
-    '幫我寫一份交接文件給 Amiee',
+    '幫我寫一份交接文件給 member-1',
     '明天下班前要交',
     '這段文案幫我收尾一下',
     'claude plugin test mods/wrapup-check',
@@ -176,7 +176,7 @@ test('words that only look like a wrap-up do not trigger it', async ($, on) => {
     // 2026-10-08: a sentence that only mentions a wrap-up word is not a wrap-up
     '我的ownmind右側面板收工常會自己跳出',
     '好像是某些關鍵字很容易不小心誤觸發，可不可以真的在跑收工流程時才會觸發',
-    '我要交接給 Amiee',
+    '我要交接給 member-1',
     'wrap-up time',
     '收工了嗎',
   ]) {

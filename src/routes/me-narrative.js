@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { buildMessages, callLLMSwitch, computeDataHash, requestBytes } from '../lib/llm-narrative.js';
 import { condenseSections } from '../lib/narrative-condense.js';
 import { createNarrativeCache } from '../lib/narrative-cache.js';
-import { hideOthersRuleTitles } from '../utils/pitfalls-scope.js';
+import { hideOthersRuleTitles, sessionNotesOwner } from '../utils/pitfalls-scope.js';
 
 export function createNarrativeRouter({
   query, auth,
@@ -20,7 +20,7 @@ export function createNarrativeRouter({
   router.get('/', async (req, res) => {
     try {
       const range = String(req.query.range || '14d');
-      const sections = hideOthersRuleTitles(await collectSections({ query, range }), req.user);
+      const sections = hideOthersRuleTitles(await collectSections({ query, range, user: req.user }), req.user);
       res.json({
         range,
         generated_at: new Date().toISOString(),
@@ -44,7 +44,7 @@ export function createNarrativeRouter({
       const range = String(req.query.range || '14d');
       // Before the LLM sees it, so the prose cannot name another member's rule either. The
       // cache key is a hash of what the model gets, so a member and an admin never share prose.
-      const sections = hideOthersRuleTitles(await collectSections({ query, range }), req.user);
+      const sections = hideOthersRuleTitles(await collectSections({ query, range, user: req.user }), req.user);
       const redacted = redactPIIDeep(sections);
       // The gateway refuses on capacity rather than on size (v1.26.140 corrects the 40 KiB
       // ceiling this comment used to claim), and a bigger body is refused more often: at 14
@@ -107,7 +107,7 @@ function buildTimeFilter(range) {
   return `>= NOW() - INTERVAL '${interval}'`;
 }
 
-async function collectSections({ query, range }) {
+async function collectSections({ query, range, user }) {
   const tf = buildTimeFilter(range);
   const tfTs = tf;      // for activity_logs.ts
   const tfCreated = tf; // for session_logs.created_at
@@ -285,7 +285,9 @@ async function collectSections({ query, range }) {
 
   // 10. project_friction_raw — friction notes for LLM extraction.
   // The real field name is friction_points (see src/utils/report.js and the
-  // writer in src/routes/activity.js).
+  // writer in src/routes/activity.js). These are a person's own words about their own
+  // sessions, so a member's report holds only theirs; admins read the team's.
+  const notesOwner = sessionNotesOwner(user);
   const project_friction_raw = (await query(`
     SELECT LOWER(TRIM(details->>'project')) AS project_key,
       details->>'friction_points' AS friction
@@ -294,8 +296,9 @@ async function collectSections({ query, range }) {
       AND details ? 'friction_points'
       AND details->>'friction_points' IS NOT NULL
       AND TRIM(details->>'friction_points') != ''
+      ${notesOwner === null ? '' : 'AND user_id = $1'}
     LIMIT 100
-  `)).rows;
+  `, notesOwner === null ? [] : [notesOwner])).rows;
 
   // 11. project_compliance — not implemented.
   // iron_rule_compliance details have no project_key written by any writer
@@ -308,5 +311,7 @@ async function collectSections({ query, range }) {
     ranking, versions, daily, hourly, weekday,
     event_types, compliance, update_health,
     project_ranking, project_friction_raw, project_compliance,
+    // Whose notes those are, for the prose: one member's are not the team's (prompt rule 5).
+    project_friction_scope: notesOwner === null ? 'team' : 'own',
   };
 }

@@ -22,6 +22,7 @@ import { loginResponseFor, firstPasswordRefusal } from '../utils/first-password.
 import { writeAuditLog } from '../utils/audit-log.js';
 import { createSession, revokeSession, revokeUserSessions } from '../utils/web-session.js';
 import { scopePitfallRows } from '../utils/pitfalls-scope.js';
+import { passwordCheckLimiter, wrongCurrentPassword } from '../middleware/password-check-limiter.js';
 import { canonicalHostOf } from './usage/admin-clients.js';
 
 // v1.26.32: personal rule codes are no longer hardcoded. The compliance loop
@@ -189,8 +190,9 @@ router.post('/logout', async (req, res) => {
  * POST /api/me/change-password — change one's own password.
  * Body: { current_password, new_password }
  * The must_change_password flag is cleared automatically.
+ * Ten wrong current passwords and the account waits: see password-check-limiter.js.
  */
-router.post('/change-password', async (req, res) => {
+router.post('/change-password', passwordCheckLimiter, async (req, res) => {
   try {
     const { current_password, new_password } = req.body || {};
     if (!current_password || !new_password) {
@@ -207,12 +209,7 @@ router.post('/change-password', async (req, res) => {
     );
     const ok = cur.rows[0]?.password_hash &&
       await bcrypt.compare(current_password, cur.rows[0].password_hash);
-    if (!ok) {
-      // Return 400, not 401: client.js treats 401 as "token expired" and
-      // kicks the user back to /login. A wrong old password is a user-input
-      // error, not an authentication failure — 400 matches the semantics.
-      return res.status(400).json({ error: '舊密碼錯誤' });
-    }
+    if (!ok) return wrongCurrentPassword(res); // 400, and it counts towards the limit
     const hash = await bcrypt.hash(new_password, BCRYPT_ROUNDS);
     await query(
       `UPDATE users SET password_hash = $1, must_change_password = FALSE WHERE id = $2`,
