@@ -6,8 +6,11 @@ cost. This page is the recipe for doing it with Claude Code's scheduled routines
 
 ## The convention
 
-- A card with `auto: true` is one the owner is willing to have picked up unattended.
-  Everything else waits for a person to say "do #12".
+- A card with `auto: true` is one the owner is willing to have picked up unattended, by a run
+  of the owner's own account. Everything else waits for a person to say "do #12".
+- A run takes only cards its own account opened. The body is all a run is told to do and nobody
+  is watching, so it has to come from the person whose account and machine the run uses. Someone
+  else's card is taken in a conversation, where a person reads it first.
 - The card body is the whole brief. If the session has to ask a question, the card was too
   big; drop it with the question as the reason and let the owner split it.
 - A session claims one card, finishes it, logs the session with lessons, and stops. One card
@@ -19,8 +22,8 @@ Create a scheduled routine (the `schedule` skill, or `/schedule`) in the project
 a prompt like this:
 
 ```
-Call ownmind_task_list with project "<project>". Pick the oldest open card whose `auto` is
-true. If there is none, say so and stop.
+Call ownmind_task_list with `mine: true` and `project: "<project>"`. Pick the oldest open card
+of that project whose `auto` is true. If there is none, say so and stop.
 Call ownmind_task_claim on it with `scheduled_run: true`. If it is refused, stop. If the
 answer's `auto` is false (an older OwnMind client does not send `scheduled_run`), call
 ownmind_task_drop with the reason "not marked for unattended work" and no `retry_at`, and stop.
@@ -35,8 +38,16 @@ Do not pick a second card.
 
 Run it at a time nobody is editing, so the collision warning (v1.31.2) has nothing to say.
 
+A routine set up before v1.33.25 lists the whole project's queue instead. The server now refuses
+it a card someone else opened, so it can stop at the same card every day: replace its prompt with
+the one above.
+
 A card whose `too_early` is true is not "the oldest open card": it cannot be claimed until its
 `not_before`, so skip it.
+
+Name the project as well as `mine`: a list holds 50 cards at most, the oldest first, so older
+cards in other projects could otherwise push this one off it. A server or a client older than
+v1.33.25 ignores the project here and lists every project's.
 
 ## A card that waits for its time
 
@@ -48,15 +59,17 @@ claim it before then.
 For such a card, schedule one run of its own, once, at `not_before`, rather than waiting for the
 daily routine. That run takes **that card by its id**, never "the oldest": the oldest open card
 is not the one whose time just came. It works `auto` cards only: the limit on deferrals below
-applies to them alone, so a run that kept deferring any other card would never stop. Its claim
-says it is a scheduled run, and the server refuses it any other card.
+applies to them alone, so a run that kept deferring any other card would never stop. Schedule it
+under the account that opened the card. Its claim says it is a scheduled run, and the server
+refuses it any other card.
 
 ```
 Call ownmind_task_claim with id <id> and `scheduled_run: true`. If it is refused because the
 card waits until a later time (the run fired a little early), schedule this same prompt once
 more at the time the refusal names, and stop. If the refusal says to claim it again (its time
 came while you asked), call ownmind_task_claim with id <id> and `scheduled_run: true` once
-more. If it is refused because the card is not marked auto, or because someone holds it, stop.
+more. If it is refused because the card is not marked auto, because someone else opened it, or
+because someone holds it, stop.
 Never call ownmind_task_reschedule: a card's time is for the person who opened it to change.
 If the answer's `auto` is false (an older OwnMind client does not send `scheduled_run`), call
 ownmind_task_drop with the reason "not marked for unattended work" and no `retry_at`, and stop.
@@ -106,7 +119,8 @@ Call ownmind_log_session with lessons.
 ## What OwnMind guarantees
 
 - A claim is exclusive; two routines that claim with `scheduled_run: true` cannot take the
-  same card, even under one account, and neither takes a card not marked `auto`.
+  same card, even under one account, and neither takes a card not marked `auto`. A run takes
+  only cards its own account opened.
 - A card is never claimed before its `not_before`; the claim's own statement checks it.
 - A claim older than 24 hours is handed back by the daily job with a note, so a run that died
   does not hold a card forever.

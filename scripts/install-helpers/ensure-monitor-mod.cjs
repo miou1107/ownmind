@@ -62,8 +62,8 @@ function parseArgs(argv) {
 const pathApi = (platform) => (platform === 'win32' ? path.win32 : path.posix);
 const separator = (platform) => (platform === 'win32' ? ';' : ':');
 
-// Git Bash hands node a home like /c/Users/amy. Claude Code on Windows is a native program
-// and needs C:\Users\amy.
+// Git Bash hands node a home like /c/Users/user1. Claude Code on Windows is a native program
+// and needs C:\Users\user1.
 function toNative(p, platform) {
   if (platform !== 'win32' || typeof p !== 'string') return p;
   const m = /^\/([a-zA-Z])(\/.*)?$/.exec(p);

@@ -255,6 +255,7 @@
   "narrative.s.compliance": "Whether the iron rules were followed",
   "narrative.s.project_ranking": "Activity ranking by project",
   "narrative.s.project_friction": "What each project trips over most",
+  "narrative.s.project_friction_own": "What each project trips over most (your own work log only)",
   "narrative.s.insights": "Observations for administrators",
   "narrative.s.next_actions": "Suggested next steps",
   "pitfalls.title": "Pitfall Log",

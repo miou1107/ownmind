@@ -72,7 +72,7 @@ async function fetchOnce(target, urlPath, { method = 'GET' } = {}) {
  */
 async function rawRequestLocation(requestLine) {
   return await new Promise((resolve, reject) => {
-    const srv = app.listen(0, () => {
+    const srv = app.listen(0, '127.0.0.1', () => {
       const s = connect(srv.address().port, '127.0.0.1', () => {
         s.write(`${requestLine}\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n`);
       });

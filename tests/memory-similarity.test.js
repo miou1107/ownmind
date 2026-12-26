@@ -99,8 +99,8 @@ describe('waiting markers', () => {
   it('read the title or the first line of the content', () => {
     assert.equal(isWaiting('待決定：Ad Manager 要不要續約', ''), true);
     assert.equal(isWaiting('庫存卡', '待確認 悠遊卡什麼時候出貨\n其他內容'), true);
-    assert.equal(isWaiting('API 開通', '等 Adam 回覆'), true);
-    assert.equal(isWaiting('API 開通', '其他內容\n等 Adam 回覆'), false, 'a later line does not count');
+    assert.equal(isWaiting('API 開通', '等 member-5 回覆'), true);
+    assert.equal(isWaiting('API 開通', '其他內容\n等 member-5 回覆'), false, 'a later line does not count');
     assert.equal(isWaiting('一般記憶', '內容'), false);
     assert.ok(new RegExp(WAITING_REGEX).test('待執行 下個月再跑'));
   });

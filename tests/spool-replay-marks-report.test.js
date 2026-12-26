@@ -30,7 +30,7 @@ describe('spooled reports are marked as replayed when they are finally uploaded 
       res.json({ ok: true });
     });
     await new Promise((resolve) => {
-      server = app.listen(0, () => {
+      server = app.listen(0, '127.0.0.1', () => {
         baseUrl = `http://127.0.0.1:${server.address().port}`;
         resolve();
       });
@@ -86,7 +86,7 @@ describe('spooled reports are marked as replayed when they are finally uploaded 
       res.status(503).json({ error: 'down' });
     });
     await new Promise((resolve) => {
-      server = app.listen(0, () => {
+      server = app.listen(0, '127.0.0.1', () => {
         baseUrl = `http://127.0.0.1:${server.address().port}`;
         resolve();
       });
@@ -111,7 +111,7 @@ describe('spooled reports are marked as replayed when they are finally uploaded 
     app.use(express.json());
     app.post('/api/debug/install-check', (_req, res) => res.status(500).json({ error: 'down' }));
     await new Promise((resolve) => {
-      server = app.listen(0, () => {
+      server = app.listen(0, '127.0.0.1', () => {
         baseUrl = `http://127.0.0.1:${server.address().port}`;
         resolve();
       });

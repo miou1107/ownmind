@@ -9,6 +9,7 @@ import { requireFields } from '../utils/require-fields.js';
 import { writeAuditLog } from '../utils/audit-log.js';
 import { revokeUserSessions } from '../utils/web-session.js';
 import { safeEqual } from '../utils/safe-equal.js';
+import { passwordCheckLimiter, wrongCurrentPassword } from '../middleware/password-check-limiter.js';
 import { createListUsersHandler } from './admin-users-list.js';
 
 const router = Router();
@@ -268,8 +269,9 @@ router.delete('/users/:id', async (req, res) => {
  * POST /users/:id/password — change a password.
  * - super_admin: can change any admin's password (no oldPassword needed)
  * - admin: can only change their own (oldPassword required)
+ * Ten wrong old passwords and the account waits: see password-check-limiter.js.
  */
-router.post('/users/:id/password', async (req, res) => {
+router.post('/users/:id/password', passwordCheckLimiter, async (req, res) => {
   try {
     const targetId = parseInt(req.params.id, 10);
     const { oldPassword, newPassword } = req.body;
@@ -304,11 +306,7 @@ router.post('/users/:id/password', async (req, res) => {
       }
       if (target.password_hash) {
         const valid = await bcrypt.compare(oldPassword, target.password_hash);
-        if (!valid) {
-          // 400, not 401 (v1.31.1, as me.js already does): the console reads 401 as "your
-          // login ended" and throws the session away, for what is only a typing mistake.
-          return res.status(400).json({ error: '舊密碼錯誤' });
-        }
+        if (!valid) return wrongCurrentPassword(res); // 400, and it counts towards the limit
       }
     }
 

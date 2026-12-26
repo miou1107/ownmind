@@ -255,6 +255,7 @@
   "narrative.s.compliance": "鐵律有沒有被遵守",
   "narrative.s.project_ranking": "各專案活動量排行",
   "narrative.s.project_friction": "各專案最常踩什麼坑",
+  "narrative.s.project_friction_own": "各專案最常踩什麼坑（僅自己的工作紀錄）",
   "narrative.s.insights": "給管理者的觀察",
   "narrative.s.next_actions": "建議的下一步",
   "pitfalls.title": "踩坑紀錄",

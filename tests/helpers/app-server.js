@@ -67,7 +67,11 @@ export async function startServer(app) {
   const rejected = [];
 
   for (let attempt = 0; attempt < MAX_PORT_ATTEMPTS; attempt += 1) {
-    const srv = app.listen(0);
+    // 127.0.0.1, which is what the URL below dials. A bare listen(0) takes the wildcard address,
+    // and the system may hand the same port on 127.0.0.1 to another test file at the same time:
+    // both binds succeed and the other file's server answers. Seen on 2026-12-26 as a 404 from
+    // a route that exists.
+    const srv = app.listen(0, '127.0.0.1');
 
     // listen() reports failures on 'error', not by throwing. Without this the await below hangs
     // until the test timeout and reports "the test timed out", which says nothing about the port.

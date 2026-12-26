@@ -55,7 +55,7 @@ test('task cards that wait for their time, against a real database', async (t) =
     const app = express();
     app.use(express.json());
     app.use('/api/tasks', createTasksRouter({ query, auth: (req, _res, next) => { req.user = actor; next(); }, logger: { error() {} } }));
-    server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+    server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
     const port = server.address().port;
     const call = (method, p, body) => new Promise((resolve, reject) => {
       const payload = body === undefined ? null : JSON.stringify(body);
@@ -277,6 +277,22 @@ test('task cards that wait for their time, against a real database', async (t) =
     assert.equal(notAuto.body.error, `Card #${ready.body.id} is not marked auto; a scheduled run never takes it`);
     assert.equal((await row(ready.body.id)).status, 'open');
     await query("UPDATE tasks SET status = 'done', done_at = NOW() WHERE id = $1", [C]);
+
+    // Someone else's auto card: refused to a run of this account, and still there for the run of
+    // the person who opened it, and for this person when they ask for it in a conversation.
+    actor = VIN;
+    const E = (await call('POST', '/api/tasks', { project: 'daas', title: 'opened by Vin', auto: true })).body.id;
+    actor = MEMBER6;
+    const notMine = await call('PUT', `/api/tasks/${E}/claim`, { session_id: 'r3', scheduled_run: true });
+    assert.equal(notMine.status, 409);
+    assert.equal(notMine.body.error, `Card #${E} was opened by someone else; a scheduled run takes only cards its own account opened (ownmind_task_list with mine=true lists them)`);
+    assert.equal((await row(E)).status, 'open');
+    assert.equal((await call('PUT', `/api/tasks/${E}/claim`, { session_id: 'conversation' })).status, 200);
+    assert.equal((await call('PUT', `/api/tasks/${E}/drop`, { reason: 'handing it back' })).status, 200);
+    actor = VIN;
+    assert.equal((await call('PUT', `/api/tasks/${E}/claim`, { session_id: 'r4', scheduled_run: true })).status, 200);
+    actor = MEMBER6;
+    await query("UPDATE tasks SET status = 'done', done_at = NOW() WHERE id = $1", [E]);
 
     // The init lookup, as written in src/routes/memory.js, runs and puts the waiting card last.
     const src = readFileSync(path.join(repoRoot, 'src', 'routes', 'memory.js'), 'utf8');

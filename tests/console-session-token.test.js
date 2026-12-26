@@ -285,8 +285,10 @@ describe('review round: smaller items', () => {
   });
 
   it('a wrong old password is a 400, so the console does not throw its login away', () => {
-    const admin = read('src', 'routes', 'admin.js');
-    const at = admin.indexOf("'舊密碼錯誤'");
-    assert.match(admin.slice(at - 60, at), /status\(400\)/);
+    // v1.33.25: the answer moved into a helper that also counts the try.
+    assert.match(read('src', 'routes', 'admin.js'), /if \(!valid\) return wrongCurrentPassword\(res\)/);
+    const helper = read('src', 'middleware', 'password-check-limiter.js');
+    const at = helper.indexOf("'舊密碼錯誤'");
+    assert.match(helper.slice(at - 60, at), /status\(400\)/);
   });
 });

@@ -600,7 +600,7 @@ const keywordRule = {
 const repoRule = {
   id: 3, type: 'team_standard', title: 'ci ownership',
   content: 'ci/ belongs to member-6', tags: [],
-  metadata: { enforcement: { guard: { repo_match: 'fontrip-agentic-process-automation' } } },
+  metadata: { enforcement: { guard: { repo_match: 'example-agentic-process-automation' } } },
 };
 const unrelated = {
   id: 4, type: 'iron_rule', code: 'IR-999', title: 'unrelated',
@@ -626,7 +626,7 @@ test('a keyword only in the assistant text also selects the rule', () => {
 });
 
 test('repo_match selects the rule when the session repo matches', () => {
-  const ctx = { ...baseCtx, repoRemote: 'https://git.fontrip.com/fontrip/fontrip-agentic-process-automation.git' };
+  const ctx = { ...baseCtx, repoRemote: 'https://gitlab.example.com/example/example-agentic-process-automation.git' };
   const { selected } = selectRules([repoRule], ctx);
   assert.deepEqual(selected.map((r) => r.id), [3]);
 });
@@ -2037,7 +2037,7 @@ import { resolveRepoRemote, findGuardViolation, findContentMention, formatGuardB
 // A flat guard entry, exactly what buildBundle emits.
 const standard = {
   id: 412, title: 'ci ownership',
-  repo_match: 'fontrip-agentic-process-automation',
+  repo_match: 'example-agentic-process-automation',
   paths: ['ci/**', '.gitlab-ci.yml'],
   owner: 'member-6',
 };
@@ -2055,13 +2055,13 @@ function fakeExec(map) {
 }
 
 const execImpl = fakeExec({
-  '/work/company host': 'https://git.fontrip.com/fontrip/fontrip-agentic-process-automation.git\n/work/company host\n',
+  '/work/company host': 'https://gitlab.example.com/example/example-agentic-process-automation.git\n/work/company host\n',
   '/work/ownmind': 'https://github.com/miou1107/ownmind.git\n/work/ownmind\n',
 });
 
 test('the repo is resolved from the edited file, not the working directory', () => {
   const remote = resolveRepoRemote('/work/company host/ci/projects.yml', { execImpl });
-  assert.match(remote.remote, /fontrip-agentic-process-automation/);
+  assert.match(remote.remote, /example-agentic-process-automation/);
 });
 
 test('a forbidden path in the guarded repo is caught even when the session is in another repo', () => {
@@ -3365,7 +3365,7 @@ git commit -m "test(enforcement): replay the 2026-08-13 incident end to end"
 - [ ] **Step 2: 只開 Vin 的帳號**
 
 ```sql
-UPDATE users SET enforcement_mode = 'check' WHERE email = 'fontripdata@gmail.com';
+UPDATE users SET enforcement_mode = 'check' WHERE email = 'member@example.com';
 ```
 
 - [ ] **Step 3: 確認別人沒被影響**

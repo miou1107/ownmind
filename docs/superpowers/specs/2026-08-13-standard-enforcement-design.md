@@ -260,7 +260,7 @@ RETURN VALUE  {"verdicts":[{"ruleId":412,"violated":true,...}]}
     "keywords": ["company host", "搬遷", "onboarding"],   // 注入用觸發詞
     "always_check": false,                         // true = 每輪都送進語意查核（溝通類規範用）
     "guard": {                                     // 有這塊才進「一」的硬擋
-      "repo_match": "fontrip-agentic-process-automation",
+      "repo_match": "example-agentic-process-automation",
       "paths": ["ci/**", ".gitlab-ci.yml"],
       "owner": "member-6"
     }

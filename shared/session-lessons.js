@@ -3,7 +3,7 @@
  *
  * `ownmind_log_session` takes a `lessons` list at the close of a conversation. The MCP
  * client builds the request body from it and the server stores it, and the two have
- * drifted apart before on this very tool (Eric's bug #9: the client sent what the schema
+ * drifted apart before on this very tool (a colleague's bug report, #9: the client sent what the schema
  * said and the server demanded two more fields). One normaliser, imported by both, is how
  * that stays impossible here.
  *

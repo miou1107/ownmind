@@ -82,7 +82,7 @@ differ only in 正式機/測試機 and an IP do **not** collapse into one (they 
   ask) live in the `ownmind-consolidate` skill (`skills/ownmind-consolidate.md`), linked from the card. Rule of
   thumb from the review: before asking the person whether something is still running or
   installed, check git log, the file system or the server; ask only about things outside
-  the machine (did Adam open the API, was the form resent). A "not done yet" item becomes
+  the machine (did a colleague open the API, was the form resent). A "not done yet" item becomes
   a task card, not a memory that is asked about every month.
 - Who runs it: the session-start context says, when the user has an open consolidation
   card, "run it now in a background subagent; do not block the person". Vin's own

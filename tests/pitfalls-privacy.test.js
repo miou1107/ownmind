@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import express from 'express';
-import { scopePitfallRows, hideOthersRuleTitles } from '../src/utils/pitfalls-scope.js';
+import { scopePitfallRows, hideOthersRuleTitles, sessionNotesOwner } from '../src/utils/pitfalls-scope.js';
 import { createNarrativeRouter } from '../src/routes/me-narrative.js';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -119,5 +119,94 @@ describe('the team narrative keeps its rows but not other people\'s rule titles'
     });
     assert.ok(body && body.sections, JSON.stringify(body));
     assert.ok(!JSON.stringify(body).includes('someone else'), 'another member\'s rule title never reaches a member');
+  });
+});
+
+describe('the team narrative quotes only the caller\'s own session notes to a member', () => {
+  // `friction_points` is what someone wrote about their own session. The report carried the
+  // whole team's, word for word, to every member's browser, and into the prose the LLM wrote
+  // for them. The filter is in the statement, not after it: the list is cut at 100 rows, so
+  // filtering afterwards would drop a member's own notes behind other people's.
+  const notesQuery = async (user, path = '/api/me/narrative') => {
+    const seen = [];
+    const query = async (sql, params) => {
+      if (/friction_points/.test(sql)) seen.push({ sql: sql.replace(/\s+/g, ' '), params });
+      return { rows: [] };
+    };
+    const app = express();
+    app.use('/api/me/narrative', createNarrativeRouter({
+      query, env: { LLM_SWITCH_API_KEY: 'sk-test' }, llmCall: async () => ({}),
+      auth: (req, res, next) => { req.user = user; next(); },
+    }));
+    await new Promise((resolve) => {
+      const req = { method: 'GET', url: path, path, originalUrl: path, headers: {}, query: {} };
+      const res = {
+        statusCode: 200, setHeader() {}, getHeader() {},
+        status(c) { this.statusCode = c; return this; }, json() { resolve(); return this; }, end() { resolve(); return this; },
+      };
+      app(req, res, () => resolve());
+    });
+    assert.equal(seen.length, 1, `${path} reads the notes once`);
+    return seen[0];
+  };
+
+  for (const path of ['/api/me/narrative', '/api/me/narrative/insights']) {
+    it(`${path}: a member's statement is limited to their own id, before the LIMIT`, async () => {
+      const { sql, params } = await notesQuery({ id: 5, role: 'user' }, path);
+      assert.match(sql, /WHERE .*\buser_id = \$1\b.* LIMIT 100/);
+      assert.deepEqual(params, [5]);
+    });
+
+    it(`${path}: an admin reads the team's`, async () => {
+      for (const role of ['admin', 'super_admin']) {
+        const { sql, params } = await notesQuery({ id: 1, role }, path);
+        assert.doesNotMatch(sql, /user_id = \$1/, role);
+        assert.deepEqual(params ?? [], [], role);
+      }
+    });
+  }
+
+  it('the report says whose notes it holds, so the prose does not present one person\'s as the team\'s', async () => {
+    const sectionsFor = async (user) => {
+      let sent;
+      const app = express();
+      app.use('/n', createNarrativeRouter({
+        query: async () => ({ rows: [] }), env: { LLM_SWITCH_API_KEY: 'sk-test' },
+        llmCall: async ({ messages }) => { sent = messages; return {}; },
+        auth: (req, res, next) => { req.user = user; next(); },
+      }));
+      await new Promise((resolve) => {
+        const req = { method: 'GET', url: '/n/insights', path: '/n/insights', originalUrl: '/n/insights', headers: {}, query: {} };
+        const res = {
+          statusCode: 200, setHeader() {}, getHeader() {},
+          status(c) { this.statusCode = c; return this; }, json() { resolve(); return this; }, end() { resolve(); return this; },
+        };
+        app(req, res, () => resolve());
+      });
+      return { prompt: sent[0].content, data: JSON.parse(sent[1].content) };
+    };
+    const member = await sectionsFor({ id: 5, role: 'user' });
+    assert.equal(member.data.project_friction_scope, 'own');
+    assert.equal((await sectionsFor({ id: 1, role: 'admin' })).data.project_friction_scope, 'team');
+    assert.match(member.prompt, /project_friction_scope[^\n]*own/, 'the prompt says what the field means');
+    assert.match(member.prompt, /project_friction_scope[^\n]*own[^\n]*\n[^\n]*禁止寫成「團隊最常踩的坑」/, 'and what not to make of it');
+  });
+
+  it('the page says so too: its heading, under a page about the whole team, names whose notes these are', () => {
+    const page = read('client/src/pages/Portal/NarrativePage.jsx');
+    assert.match(page, /project_friction_scope === 'own' \? 'narrative\.s\.project_friction_own' : 'narrative\.s\.project_friction'/);
+    for (const lang of ['zh', 'en', 'ja']) {
+      const words = JSON.parse(read(`client/src/i18n/${lang}.json`));
+      const [team, own] = [words['narrative.s.project_friction'], words['narrative.s.project_friction_own']];
+      assert.ok(own?.startsWith(team) && own.length > team.length, `${lang}: ${own}`);
+    }
+  });
+
+  it('a caller without a usable id or with an unknown role gets nobody\'s notes', () => {
+    assert.equal(sessionNotesOwner({ id: 1, role: 'admin' }), null, 'null: everyone\'s');
+    assert.equal(sessionNotesOwner({ id: '7', role: 'user' }), 7);
+    assert.equal(sessionNotesOwner({ id: 7, role: 'guest' }), 7);
+    assert.equal(sessionNotesOwner({ role: 'user' }), 0, '0 is no account');
+    assert.equal(sessionNotesOwner(null), 0);
   });
 });

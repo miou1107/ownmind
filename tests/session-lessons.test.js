@@ -287,7 +287,7 @@ function buildApp(query) {
 
 function request(app, method, path, body, extraHeaders = {}) {
   return new Promise((resolve, reject) => {
-    const server = app.listen(0, () => {
+    const server = app.listen(0, '127.0.0.1', () => {
       const port = server.address().port;
       const payload = body === undefined ? null : JSON.stringify(body);
       const req = http.request(

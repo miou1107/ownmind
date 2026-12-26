@@ -31,7 +31,7 @@ For you to read (a reminder, not a check):
   branch feat/x, base origin/main
   last tag v1.2.2, 7 commit(s) since
   cards: 2 reviewed, 1 not yet
-    - #15 done (Amiee) — coupon expiry notice
+    - #15 done (member-1) — coupon expiry notice
   lessons: 3 from this project since the last tag still waiting on /portal/lessons
   team standards for a release (1), in full:
     ## idaytour 打 tag 前先確認分支沒落後 master

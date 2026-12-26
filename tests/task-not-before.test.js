@@ -174,7 +174,7 @@ function buildApp(query, user = MEMBER6) {
 
 function request(app, method, path, body) {
   return new Promise((resolve, reject) => {
-    const server = app.listen(0, () => {
+    const server = app.listen(0, '127.0.0.1', () => {
       const port = server.address().port;
       const payload = body === undefined ? null : JSON.stringify(body);
       const req = http.request({ host: '127.0.0.1', port, method, path,
@@ -266,12 +266,34 @@ describe('PUT /api/tasks/:id/claim with scheduled_run — a run takes only a fre
     assert.doesNotMatch(text, /status = 'claimed' AND claimed_by/);
   });
 
+  it('only a card this account opened: the body of a card is the run\'s whole brief', async () => {
+    // Nobody is watching a scheduled run, so what it is told to do has to come from the person
+    // whose account and machine it uses.
+    const mine = scriptedQuery([[{ id: 12, status: 'claimed', auto: true }]]);
+    await request(buildApp(mine), 'PUT', '/api/tasks/12/claim', { scheduled_run: true });
+    assert.match(mine.calls[0].text, /AND auto = TRUE AND user_id = \$2/);
+
+    const theirs = scriptedQuery([[], [{ ...OPEN, user_id: 1, not_before: null, too_early: false }]]);
+    const r = await request(buildApp(theirs), 'PUT', '/api/tasks/12/claim', { scheduled_run: true });
+    assert.equal(r.status, 409);
+    assert.equal(r.body.error, 'Card #12 was opened by someone else; a scheduled run takes only cards its own account opened (ownmind_task_list with mine=true lists them)');
+    assert.equal(r.body.own, false);
+  });
+
+  it('someone else\'s card is refused as theirs before its time is looked at, so the run does not come back for it', async () => {
+    const q = scriptedQuery([[], [{ ...OPEN, user_id: 1, not_before: FUTURE_ISO, too_early: true }]]);
+    const r = await request(buildApp(q), 'PUT', '/api/tasks/12/claim', { scheduled_run: true });
+    assert.match(r.body.error, /was opened by someone else/);
+    assert.equal(r.body.not_before, undefined);
+  });
+
   it('without it, a person in a conversation still moves their own claim here, as before', async () => {
     for (const scheduled_run of [undefined, false, 'true']) {
       const q = scriptedQuery([[{ id: 12, status: 'claimed' }]]);
       await request(buildApp(q), 'PUT', '/api/tasks/12/claim', { scheduled_run });
       assert.match(q.calls[0].text, /OR \(status = 'claimed' AND claimed_by = \$2\)/, String(scheduled_run));
       assert.doesNotMatch(q.calls[0].text, /auto = TRUE/, String(scheduled_run));
+      assert.doesNotMatch(q.calls[0].text, /AND user_id = \$2\)/, 'a person takes anyone\'s card, as before');
     }
   });
 
@@ -280,6 +302,7 @@ describe('PUT /api/tasks/:id/claim with scheduled_run — a run takes only a fre
       { ...OPEN, auto: false, not_before: null, defer_count: MAX_DEFERS, too_early: false, needs_owner: true },
       { ...OPEN, auto: false, not_before: FUTURE_ISO, too_early: true },
       { ...OPEN, auto: false, not_before: null, too_early: false },
+      { ...OPEN, auto: false, user_id: 1, not_before: null, too_early: false },
     ]) {
       const q = scriptedQuery([[], [card]]);
       const r = await request(buildApp(q), 'PUT', '/api/tasks/12/claim', { scheduled_run: true });
@@ -535,6 +558,7 @@ describe('the MCP side', () => {
     const def = tool('ownmind_task_claim');
     assert.match(def, /scheduled_run: \{ type: "boolean"/);
     assert.match(def, /a scheduled run passes scheduled_run: true/i);
+    assert.match(def, /this person opened/);
     const handler = src.slice(src.indexOf('case "ownmind_task_claim"'), src.indexOf('case "ownmind_task_done"'));
     // "true" as text counts too: read as false, a run would fall back to a conversation's claim.
     assert.match(handler, /const scheduledRun = args\.scheduled_run === true \|\| args\.scheduled_run === 'true';/);
@@ -674,6 +698,16 @@ describe('docs/task-runner.md — a card that waits for its time', () => {
     assert.match(routine, /If the answer's `auto` is false/);
     const promise = doc.slice(doc.indexOf('## What OwnMind guarantees')).replace(/\s+/g, ' ');
     assert.match(promise, /scheduled_run: true/);
+  });
+
+  it('the daily routine lists its own account\'s cards, so it is not refused at someone else\'s and stops there', () => {
+    const doc = read('docs/task-runner.md');
+    const routine = doc.slice(doc.indexOf('## The routine'), doc.indexOf('## A card that waits for its time')).replace(/\s+/g, ' ');
+    assert.match(routine, /Call ownmind_task_list with `mine: true` and `project: "<project>"`\. Pick the oldest open card of that project whose `auto` is true/);
+    const section = doc.slice(doc.indexOf('## A card that waits for its time'), doc.indexOf('## What the person does')).replace(/\s+/g, ' ');
+    assert.match(section, /because someone else opened it/);
+    const promise = doc.slice(doc.indexOf('## What OwnMind guarantees')).replace(/\s+/g, ' ');
+    assert.match(promise, /only cards its own account opened/);
   });
 
   it('a run that fires a little early schedules itself again rather than stopping', () => {

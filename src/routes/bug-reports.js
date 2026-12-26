@@ -27,7 +27,8 @@
  *     said about it — a declaration, never a verification. See db/022.
  *   - Three same-fingerprint reports within 1 hour → 429 (UI is the first
  *     line of defense).
- *   - Privacy redaction is fail-closed (crash → 500, no DB write).
+ *   - Keys and passwords are masked in every field a person or an AI writes into, and personal
+ *     data in the conversation; fail-closed (crash → 500, no DB write).
  *   - Spam detection runs in a background task; doesn't block the create flow.
  */
 
@@ -39,10 +40,11 @@ import { normalizeConfirmationDeclared } from '../utils/confirmation-declared.js
 import logger from '../utils/logger.js';
 import { isValidFingerprint } from '../../shared/bug-fingerprints.js';
 import { validateContextBlob } from '../../shared/context-blob-schema.js';
-import { redactPrivacyPatterns } from '../../shared/privacy-redact.js';
 import {
   validateConfirmString,
   shouldRejectByFingerprintRateLimit,
+  maskReportSecrets,
+  maskedFields,
 } from '../utils/bug-report-helpers.js';
 import {
   detectSpam,
@@ -127,25 +129,14 @@ router.post('/', auth, async (req, res) => {
       return res.status(429).json({ error: rateCheck.message });
     }
 
-    // 5. Mandatory privacy redaction (fail-closed: crash → 500, no DB write).
-    let safeContextBlob = context_blob;
+    // 5. Mandatory redaction (fail-closed: crash → 500, no DB write). From here on only `safe`
+    //    is used for what the person or the AI wrote.
+    const report = { title, description, component, reproduce_input, context_blob };
+    let safe;
     try {
-      if (context_blob && Array.isArray(context_blob.conversation_snippets)) {
-        const redacted = context_blob.conversation_snippets.map((item) => {
-          if (typeof item === 'string') {
-            return redactPrivacyPatterns(item).text;
-          }
-          if (item && typeof item === 'object' && item.truncated === true) {
-            return {
-              ...item,
-              head: redactPrivacyPatterns(item.head).text,
-              tail: redactPrivacyPatterns(item.tail).text,
-            };
-          }
-          return item;
-        });
-        safeContextBlob = { ...context_blob, conversation_snippets: redacted };
-      }
+      // The one secret this route does know: what the report was sent with. auth has read it.
+      const sentWith = req.headers.authorization.slice('Bearer '.length);
+      safe = maskReportSecrets(report, { secrets: [sentWith] });
     } catch (err) {
       logger.error('bug_report_privacy_redact_failed', {
         user_id: userId,
@@ -169,12 +160,12 @@ router.post('/', auth, async (req, res) => {
         userId,
         device_fingerprint,
         client_tool || null,
-        title,
-        description,
+        safe.title,
+        safe.description,
         severity || 'medium',
-        component || null,
-        reproduce_input || null,
-        safeContextBlob ? JSON.stringify(safeContextBlob) : null,
+        safe.component || null,
+        safe.reproduce_input || null,
+        safe.context_blob ? JSON.stringify(safe.context_blob) : null,
         blobCheck.size_bytes || 0,
         bug_fingerprint,
         Array.isArray(related_lint_event_ids) ? related_lint_event_ids : null,
@@ -204,7 +195,7 @@ router.post('/', auth, async (req, res) => {
         });
     });
 
-    res.status(201).json(created);
+    res.status(201).json({ ...created, masked_fields: maskedFields(report, safe) });
   } catch (err) {
     logger.error('bug_report_create_failed', { error: err.message });
     res.status(500).json({ error: 'Failed to create report' });
