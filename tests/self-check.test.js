@@ -379,10 +379,10 @@ describe('v1.17.68 — checkApiKeyFormat (client-side format validation; does no
 
   it('whitespace fails (CR/LF/space/tab — common contamination from copy-paste)', () => {
     for (const bad of [
-      'eb801d3f-03a3-4592-aee7-a54eb86fe0dc\n',
-      ' eb801d3f-03a3-4592-aee7-a54eb86fe0dc',
-      'eb801d3f-03a3-4592\t-aee7-a54eb86fe0dc',
-      'eb801d3f-03a3-4592 -aee7-a54eb86fe0dc',
+      '0a1b2c3d-4e5f-4a6b-8c7d-9e8f7a6b5c4d\n',
+      ' 0a1b2c3d-4e5f-4a6b-8c7d-9e8f7a6b5c4d',
+      '0a1b2c3d-4e5f-4a6b\t-8c7d-9e8f7a6b5c4d',
+      '0a1b2c3d-4e5f-4a6b -8c7d-9e8f7a6b5c4d',
     ]) {
       const r = selfCheck.checkApiKeyFormat(bad);
       assert.equal(r.status, 'fail', `"${JSON.stringify(bad)}" should fail`);
@@ -390,13 +390,13 @@ describe('v1.17.68 — checkApiKeyFormat (client-side format validation; does no
   });
 
   it('BOM / control characters fail', () => {
-    const withBom = '﻿eb801d3f-03a3-4592-aee7-a54eb86fe0dc';
+    const withBom = '﻿0a1b2c3d-4e5f-4a6b-8c7d-9e8f7a6b5c4d';
     const r = selfCheck.checkApiKeyFormat(withBom);
     assert.equal(r.status, 'fail');
   });
 
   it('legal UUID v4 → pass', () => {
-    const uuid = 'eb801d3f-03a3-4592-aee7-a54eb86fe0dc';
+    const uuid = '0a1b2c3d-4e5f-4a6b-8c7d-9e8f7a6b5c4d';
     const r = selfCheck.checkApiKeyFormat(uuid);
     assert.equal(r.status, 'pass');
     assert.match(r.detail, /len=36/);
