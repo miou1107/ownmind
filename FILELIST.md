@@ -1,5 +1,9 @@
 # OwnMind 檔案結構
 
+## 未發版修改（2026-12-27，兩個測試檔改用固定的範例值）
+
+tests/auth-401-observability.test.js, tests/self-check.test.js — one fixed sample value; what the tests check is unchanged
+
 ## v1.33.25 修改（2026-12-26，同仁的「整體分析」只包含自己的工作紀錄；排程只領同仁自己開的卡；問題回報先遮掉密碼和金鑰；修改密碼的次數限制；個資掃描沒有讀到內容就失敗）
 
 package.json, package-lock.json                          — version 1.33.25
