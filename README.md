@@ -4,7 +4,7 @@ Personalized persistent memory for AI
 
 **Website**: https://miou1107.github.io/ownmind/
 
-**Current version: v1.33.25** · see [CHANGELOG](CHANGELOG.md) for details
+**Current version: v1.33.26** · see [CHANGELOG](CHANGELOG.md) for details
 
 # OwnMind — Cross-platform AI Memory & Iron-Rule Enforcement System
 
@@ -533,6 +533,7 @@ Full API docs in [OpenAPI spec](openapi.yaml) (if available).
 - Vin (miou1107)
 
 Issues, PRs, and usage feedback welcome.
+What is pushed to this repository is checked first for keys, names and company matters: [docs/public-check.md](docs/public-check.md).
 Repo: [github.com/miou1107/OwnMind](https://github.com/miou1107/OwnMind) (if public)
 
 ---

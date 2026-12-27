@@ -204,6 +204,7 @@ import { createSessionLessonsRouter } from './routes/session-lessons.js';
 import { createActivityTouchRouter } from './routes/activity-touch.js';
 import { createTasksRouter } from './routes/tasks.js';
 import { createReleaseRouter } from './routes/release.js';
+import { createPublicCheckRouter } from './routes/public-check.js';
 import { createInstallRouter } from './routes/install.js'; // zero-touch install
 import { createNodeArchiveService } from './services/node-archive.js';
 import handoffRoutes from './routes/handoff.js';
@@ -230,6 +231,7 @@ import { createVersionRouter } from './routes/version.js';
 import { createChangelogRouter } from './routes/changelog.js';
 import complianceRoutes from './routes/compliance.js';
 import { query } from './utils/db.js';
+import { decrypt } from './utils/crypto.js';
 import auth from './middleware/auth.js';
 import adminAuth from './middleware/adminAuth.js';
 import { errorResponse } from './utils/error-response.js';
@@ -280,6 +282,10 @@ app.use('/api/activity/touch', createActivityTouchRouter({ query, auth, adminAut
 app.use('/api/activity', activityRoutes);
 app.use('/api/tasks', createTasksRouter({ query, auth, logger })); // v1.31.3
 app.use('/api/release', createReleaseRouter({ query, auth, logger })); // v1.31.5
+// v1.33.26: what may not go into the public repository, as salted digests, for whoever pushes there.
+app.use('/api/public-check', createPublicCheckRouter({
+  query, auth, decrypt, logger, canonicalUrl: () => process.env.CANONICAL_URL,
+}));
 app.use('/api/usage', usageRoutes);
 app.use('/api/broadcast', broadcastRoutes);
 // sub-paths must be mounted before /api/me, otherwise meRoutes receives the request first and 404s

@@ -58,7 +58,7 @@ describe('renderAlertMessage — one entry carries everything needed to act', ()
 
 describe('renderAlertMessage — rollup', () => {
   it('six machines with one cause read as one entry', () => {
-    const machines = ['LAPTOP-MEMBER5', 'TANK', 'after', 'LAPTOP-MEMBER6', 'LAPTOP-MEMBER1', 'Fontrip-member-2'];
+    const machines = ['LAPTOP-MEMBER5', 'TANK', 'after', 'LAPTOP-MEMBER6', 'LAPTOP-MEMBER1', 'MEMBER-2-PC'];
     const failures = machines.map((m, i) => failure({ machine: m, user_name: `U${i}`, user_id: 100 + i }));
     const { body } = renderAlertMessage(failures);
 

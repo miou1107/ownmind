@@ -1,6 +1,6 @@
 {
   "name": "ownmind",
-  "version": "1.33.25",
+  "version": "1.33.26",
   "description": "",
   "main": "index.js",
   "scripts": {
@@ -15,7 +15,8 @@
     "translate:client": "cd client && npm run translate",
     "translate:hooks": "node client/src/scripts/translate.mjs --dir hooks/locales",
     "test:e2e": "playwright test --config tests/e2e/playwright.config.mjs",
-    "privacy:scan": "node scripts/privacy-scan.js"
+    "privacy:scan": "node scripts/privacy-scan.js",
+    "public:check": "node hooks/ownmind-public-check.js"
   },
   "repository": {
     "type": "git",

@@ -200,20 +200,31 @@ function spoken(d) {
 const MAY_SPEAK = ['"type":"user"', '"queued_command"', '"queue-operation"'];
 const SAFE_ID = /^[A-Za-z0-9-]{1,64}$/;
 
-/** The go-ahead this conversation ends on: typed by a person, the last word, still fresh. Or null. */
-function lastGoAhead(transcriptPath, now) {
+/**
+ * The last word of this conversation, when a person typed it and it is still fresh. Or null.
+ *
+ * @returns {{ text: string, at: number, message: string }|null} `message` is its id in the transcript
+ */
+export function lastTyped(transcriptPath, now) {
   for (const line of linesFromTheEnd(transcriptPath)) {
     if (!MAY_SPEAK.some((s) => line.includes(s))) continue;
     const entry = JSON.parse(line.toString('utf8'));
     const text = spoken(entry);
     if (text === undefined) continue;
-    const age = now - Date.parse(entry.timestamp);
+    const at = Date.parse(entry.timestamp);
+    const age = now - at;
     if (text === null || !(age <= FRESH_MS && age > -60_000)) return null;
     if (typeof entry.uuid !== 'string' || !SAFE_ID.test(entry.uuid)) return null;
-    const goAhead = releaseGoAhead(text);
-    return goAhead && { ...goAhead, words: text.trim(), message: entry.uuid };
+    return { text, at, message: entry.uuid };
   }
   return null;
+}
+
+/** The go-ahead this conversation ends on, or null. */
+function lastGoAhead(transcriptPath, now) {
+  const typed = lastTyped(transcriptPath, now);
+  const goAhead = typed && releaseGoAhead(typed.text);
+  return goAhead && { ...goAhead, words: typed.text.trim(), message: typed.message };
 }
 
 // --- the version ---

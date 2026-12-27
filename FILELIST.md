@@ -1,6 +1,45 @@
 # OwnMind 檔案結構
 
-## 未發版修改（2026-12-27，兩個測試檔改用固定的範例值）
+## v1.33.26 修改（2026-12-27，把程式推上公開的 GitHub 之前先檢查內容；個資掃描多認出六種資料；文件和測試的主機名稱用假資料）
+
+package.json, package-lock.json                          — version 1.33.26; new script public:check
+README.md, docs/README.zh-TW.md, docs/README.ja.md       — current version v1.33.26; what is pushed here is checked first
+openspec/changes/v1.33.26-check-before-public/ (new)     — proposal, spec, tasks
+
+### 推送程式、貼 PR 和 issue、發布新版本之前，OwnMind 會先檢查有沒有不該公開的資料
+
+shared/public-check.js (new)                             — what may not be public: buildList on the server (salted digests), prepareList and checkLines on the computer, and the shapes of keys, addresses and numbers
+shared/public-check-samples.js (new)                     — invented values that look real, users and mail domains that are nobody's
+.github/public-names.txt (new)                           — names that stand in this repository on purpose
+src/routes/public-check.js (new), src/app.js             — GET /api/public-check/list, for admins only
+hooks/ownmind-public-check.js (new)                      — the check as a command: pre-push, --text, --since, --tree, --allow
+hooks/ownmind-git-passthrough                            — runs it first on a push to this repository; a check that is missing or cannot start stops that push
+hooks/ownmind-iron-rule-check.js                         — ahead of everything else it does with a command: a post with gh, a push around the check, and --allow
+hooks/lib/public-check.js (new)                          — the check as one function: compare, read, ask
+hooks/lib/public-check-git.js (new)                      — what a push brings: commits, messages, names, a whole version, and what of it could not be read
+hooks/lib/public-check-gh.js (new)                       — what a command line posts with gh, and which repository it goes to
+hooks/lib/public-check-command.js (new)                  — the three kinds of command the check has to do with
+hooks/lib/public-check-reader.js (new)                   — parts for the AI, its answers, and what it has read already
+hooks/lib/public-check-approval.js (new)                 — the questions, a person's yes, and what was let through, kept as keyed digests
+hooks/lib/public-check-report.js (new)                   — what the person and the AI are told
+hooks/lib/ask-local-ai.js (new), hooks/lib/local-judge.js — starting the user's own AI, taken out of the reply check, which uses it from there
+hooks/lib/typed-release.js                               — exports lastTyped, the last word a person typed
+shared/release-git.js                                    — exports closes: where a quote or a bracket of a command ends
+hooks/locales/zh.json, en.json, ja.json, en.override.json, ja.override.json — public.* (the wording waits for the owner's approval)
+docs/public-check.md (new), docs/release-check.md        — when it runs, what it looks for, what it does not see
+tests/public-check-*.test.js (new), tests/helpers/public-check-home.js (new) — the functions, and the installed hooks as their own processes with real git, the real route and an AI that says what it is told to
+tests/hook-english-fallbacks-match-dictionary.test.js    — the one line that is said without a dictionary
+tests/reply-check-review-round-two.test.js, tests/helpers/fake-claude.js — read the AI starter in its new place; the stand-in says its process id
+
+### 提交前的個資掃描，可以多認出六種資料
+
+scripts/privacy-scan.js, tests/privacy-scan.test.js      — finds what shared/public-check.js tells by its shape; reading a diff moved to hooks/lib/public-check-git.js
+
+### 文件和測試用的主機名稱、電腦名稱，一律用假資料
+
+CHANGELOG.md, db/031_collector_api_host.sql (a comment), docs/, openspec/changes/ and 8 test files — invented hosts and computer names
+
+### 兩個測試檔改用固定的範例值
 
 tests/auth-401-observability.test.js, tests/self-check.test.js — one fixed sample value; what the tests check is unchanged
 
