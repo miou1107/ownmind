@@ -469,7 +469,9 @@ test('every failure the judge can produce has a sentence of its own', async () =
   // script" because a new failure kind was added in one file and the family that speaks to
   // the user lives in another — and nothing connected them. A hand-written list here would
   // have been extended by the same person who forgot the first time.
-  const source = fs.readFileSync(path.join(repoRoot, 'hooks', 'lib', 'local-judge.js'), 'utf8');
+  // Two files since v1.33.26: starting the tool and what its answer means.
+  const source = ['ask-local-ai.js', 'local-judge.js']
+    .map((name) => fs.readFileSync(path.join(repoRoot, 'hooks', 'lib', name), 'utf8')).join('\n');
   const kinds = [...source.matchAll(/failure: '([a-z-]+)'|failure: \w+ \? '([a-z-]+)' : '([a-z-]+)'/g)]
     .flatMap((m) => [m[1], m[2], m[3]])
     .filter(Boolean);

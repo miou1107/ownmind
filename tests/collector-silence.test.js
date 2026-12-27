@@ -54,7 +54,7 @@ const PRODUCTION = [
   beat(2, 'member-1', 'LAPTOP-MEMBER1', 'antigravity', 11.2),
   beat(2, 'member-1', 'LAPTOP-MEMBER1', 'opencode', 11.2),
   ...healthy(3, 'member-6', 'LAPTOP-MEMBER6', 0.1),
-  ...healthy(4, 'member-2', 'Fontrip-member-2', 4.2),
+  ...healthy(4, 'member-2', 'MEMBER-2-PC', 4.2),
   ...healthy(5, 'member-8', 'MEMBER8-MAC.local', 1.2),
   ...healthy(5, 'member-8', 'MEMBER8-MBP', 0.4),
   ...healthy(6, 'member-3', 'MEMBER3-MAC.local', 0.2),

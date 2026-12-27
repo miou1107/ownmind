@@ -6,10 +6,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { addedLines, countAdded, scanLines } from '../scripts/privacy-scan.js';
+import { countAdded, readPatch } from '../hooks/lib/public-check-git.js';
+import { scanLines } from '../scripts/privacy-scan.js';
 import { tempDir } from './helpers/temp-dir.js';
 
-test('addedLines: only added lines, with the new file line numbers', () => {
+test('readPatch: only added lines, with the new file line numbers', () => {
   const diff = [
     'diff --git a/x.md b/x.md',
     '--- a/x.md',
@@ -21,7 +22,7 @@ test('addedLines: only added lines, with the new file line numbers', () => {
     '-old',
     '+new',
   ].join('\n');
-  assert.deepEqual(addedLines(diff), [
+  assert.deepEqual(readPatch(diff).added, [
     { file: 'x.md', line: 4, text: 'first' },
     { file: 'x.md', line: 5, text: 'second' },
     { file: 'x.md', line: 12, text: 'new' },
@@ -66,9 +67,9 @@ test('scanLines: a Latin term matches whole words only', () => {
   assert.equal(scanLines([{ file: 'a', line: 1, text: 'see LAPTOP-ABC123.' }], ['laptop-abc123']).length, 1);
 });
 
-test('addedLines: an added line that starts with "++ " is content, not a file header', () => {
+test('readPatch: an added line that starts with "++ " is content, not a file header', () => {
   const diff = ['--- a/x.md', '+++ b/x.md', '@@ -0,0 +1,2 @@', '+++ not a header', '+second'].join('\n');
-  assert.deepEqual(addedLines(diff).map((l) => [l.file, l.line, l.text]), [['x.md', 1, '++ not a header'], ['x.md', 2, 'second']]);
+  assert.deepEqual(readPatch(diff).added.map((l) => [l.file, l.line, l.text]), [['x.md', 1, '++ not a header'], ['x.md', 2, 'second']]);
 });
 
 // The script itself, in a repository of its own, with a term list of its own: a run that read
@@ -176,21 +177,21 @@ test('renaming an image, or changing only its mode, is nothing new to check eith
   assert.match(r.out, /not text, so not checked: q\.bin/);
 });
 
-test('a line it could not read is a failure, not a smaller count', () => {
-  // git prints the removed "-- note" and the added "++ note" as "--- note" and "+++ note", which
-  // read like a file header. The count git gives for the file is what shows a line went missing.
+test('a line that git prints like a file header is read like any other', () => {
+  // The removed "-- note" and the added "++ note" come out as "--- note" and "+++ note".
   const { git, write, run } = scratchRepo();
   write('a.sql', '-- note\n'); git('add', '.'); git('commit', '-q', '-m', 'base');
   write('a.sql', '++ by Jordan Example-Person\n'); git('add', '.');
   const r = run();
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /git counts 1 added line\(s\) and 0 could be read/);
+  assert.match(r.out, /a\.sql:1 \u2014 privacy-terms\.txt entry 1/);
 });
 
 test('a diff tool of the user\'s own does not change what is read', () => {
   const { git, write, run, repo } = scratchRepo();
   git('config', 'diff.external', 'true');
   git('config', 'diff.noprefix', 'true');
+  git('config', 'diff.interHunkContext', '9');
   write('a.txt', 'by Jordan Example-Person\n'); git('add', '.');
   let r = run();
   assert.equal(r.code, 1, r.out);
@@ -250,6 +251,6 @@ test('without the private list the result says that names were not checked', () 
   write('a.txt', 'fine\n'); git('add', '.');
   const r = run();
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /only e-mail addresses were checked/);
-  assert.doesNotMatch(r.out, /nothing found/, 'names were not looked for, so "nothing found" would claim too much');
+  assert.match(r.out, /so names were not checked/);
+  assert.match(r.out, /nothing found \(names were not checked\)/, '"nothing found" alone would claim too much');
 });

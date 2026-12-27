@@ -1,0 +1,10 @@
+# Names that stand in this repository on purpose: the owner's, their computers and their test account.
+# One a line. hooks/lib/public-check.js reads this file and CODEOWNERS, and takes these names off the
+# list of what may not be public. It asks a person about every new line in either, whatever it says.
+Vin
+Vincent
+Kao
+vincentkao
+Vincent.local
+Vin-windows
+Vin-windows-test

@@ -21,6 +21,9 @@ node ~/.ownmind/scripts/release-check.js
 with `--base origin/main` to name the base branch, `--milestone 2026-10` to pick the cards,
 and `--tag v1.2.3` to record the tag on every reviewed card afterwards.
 
+A version of OwnMind itself is also read for what may not be public when its tag is pushed:
+[public-check.md](public-check.md).
+
 ## What it prints
 
 ```

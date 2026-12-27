@@ -199,7 +199,7 @@ describe('createOpenCodeAdapter.readSince', () => {
     const adapter = createOpenCodeAdapter({
       sqlitePath: '/nonexistent/sqlite3',
       // v1.31.14 reports sqlite_missing only when the database file exists; a machine
-      // without OpenCode (every CI runner, BlackHome) would otherwise see no_install here.
+      // without OpenCode (every CI runner, for one) would otherwise see no_install here.
       dbPath: fileURLToPath(import.meta.url),
       runSqlite: async () => {
         const e = new Error('spawn sqlite3 ENOENT');

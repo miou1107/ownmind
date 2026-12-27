@@ -58,7 +58,7 @@ export function isReleaseCommand(command) {
  * What runs inside another command has quotes and brackets of its own, and they are stepped over.
  * @returns {number} the index of the closing character, or -1 when it never closes
  */
-function closes(line, i) {
+export function closes(line, i) {
   const opened = line[i];
   if (opened === '\'') return line.indexOf('\'', i + 1);
   for (let j = i + 1; j < line.length; j += 1) {

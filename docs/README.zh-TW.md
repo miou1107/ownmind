@@ -4,7 +4,7 @@ Personalized persistent memory for AI
 
 **網站**：https://miou1107.github.io/ownmind/
 
-**目前版本：v1.33.25** · 詳見 [更新紀錄 CHANGELOG](../CHANGELOG.md)
+**目前版本：v1.33.26** · 詳見 [更新紀錄 CHANGELOG](../CHANGELOG.md)
 
 # OwnMind — 最佳 Harness Engine AI 管控系統
 
@@ -532,6 +532,7 @@ GET    /api/compliance/stats     # 查詢合規率統計
 - Vin（miou1107）
 
 歡迎 issue、PR、跟使用回饋。
+開發者把程式推到這個專案之前，OwnMind 會先檢查有沒有金鑰、同仁的名字和公司的資料：[docs/public-check.md](public-check.md)。
 專案位置：[github.com/miou1107/OwnMind](https://github.com/miou1107/OwnMind)（如已公開）
 
 ---

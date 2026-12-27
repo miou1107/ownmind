@@ -53,6 +53,43 @@ async function gateNotice(key, fallback) {
   }
 }
 
+/**
+ * v1.33.26: what may have to do with the public repository of OwnMind itself, told from the text alone,
+ * so that every other command loads nothing. hooks/lib/public-check-command.js decides.
+ */
+const MAY_GO_PUBLIC = /(?:^|[^\w.-])gh(?:\.exe)?["']?\s|--no-verify|hookspath|ownmind-public-check/i;
+const NOT_CHECKED_LINE =
+  "[OwnMind] 🔴 OwnMind could not finish checking what would become public, so it did not let it go to GitHub: ";
+
+/**
+ * Whether the command may write to that repository, for when nothing of the check could be loaded and
+ * this file is on its own. Coarse on purpose, and it leaves the rest of the machine alone.
+ */
+function mayWriteToOwnMind(command, cwd) {
+  const posts = [...command.matchAll(/(?:^|[^\w.-])gh(?:\.exe)?["']?\s+\w+\s+(\w+)/g)].map(([, verb]) => verb);
+  if (posts.length && posts.every((verb) => /^(?:view|list|status|checks|diff|checkout|download)$/.test(verb))) return false;
+  const name = /miou1107[\\/:]ownmind\b/i;
+  if (name.test(command)) return true;
+  try {
+    return name.test(execSync('git remote -v', { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+  } catch {
+    return false;
+  }
+}
+
+/** The check in front of the public repository. @returns {Promise<{ userLine: string, reason: string }|null>} */
+async function beforeGoingPublic({ command, startsIn, transcriptPath }) {
+  const cwd = startsIn || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  try {
+    const { beforeCommand } = await import('./lib/public-check-command.js');
+    return await beforeCommand({ command, transcriptPath, cwd, stateDir: path.join(HOME, '.ownmind', 'state') });
+  } catch (err) {
+    if (!mayWriteToOwnMind(command, cwd)) return null;
+    const userLine = `${NOT_CHECKED_LINE}${err?.message || err}`;
+    return { userLine, reason: `${userLine}\nThe command did not run. Update OwnMind on this computer, then try again.` };
+  }
+}
+
 const HOME = os.homedir();
 const CACHE_FILE = path.join(HOME, '.ownmind', 'cache', 'iron_rules.json');
 const VERSION = getClientVersion();
@@ -178,6 +215,26 @@ async function main() {
   // this line already swallows its own errors, so by the time anything can throw on the way
   // to the edit guard, this holds the answer. See the catch at the bottom of the file.
   resolvedTrigger = trigger;
+
+  // Ahead of the gate and of every way out below it: a release somebody agreed to, or a computer
+  // without rules, still may not put a password on GitHub.
+  if (command && MAY_GO_PUBLIC.test(command)) {
+    const denied = await beforeGoingPublic({ command, startsIn, transcriptPath });
+    if (denied) {
+      // DENY ENVELOPE: see tests/hook-deny-envelope.test.js.
+      console.log(JSON.stringify({
+        decision: 'block',
+        reason: denied.reason,
+        systemMessage: denied.userLine,
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'deny',
+          permissionDecisionReason: denied.reason,
+        },
+      }));
+      process.exit(0);
+    }
+  }
 
   // --- P1 action gate (v1.26.172) ---
   //

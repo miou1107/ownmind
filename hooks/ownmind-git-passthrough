@@ -13,6 +13,9 @@
 # per git command that fires it, about 0.1 s on Windows, so the list stops there.
 #
 # In order:
+#   0. on a push to the public repository of OwnMind itself, and only there: the check for keys,
+#      passwords, names and company matters (ownmind-public-check.js). Everything pushed there is
+#      readable by anybody from that moment on;
 #   1. the hooks path that was configured globally before OwnMind took it over, if the
 #      installer recorded one in .previous-hooks-path next to this file;
 #   2. the repository's own hook;
@@ -47,6 +50,24 @@ run_hook() {
     "$@"
   fi
 }
+
+# 0. The address decides, in the shell, so a push to anywhere else starts nothing. Which
+#    repository it is stands in package.json; tests/public-check-push.test.js holds the two
+#    together. A check that is missing or cannot start stops this push: it has not looked.
+if [ "$name" = pre-push ]; then
+  address=${2%/}
+  address=${address%.[Gg][Ii][Tt]}
+  case "$address" in
+    *[/:\\][Mm][Ii][Oo][Uu]1107[/\\][Oo][Ww][Nn][Mm][Ii][Nn][Dd])
+      # A machine with no Node of its own runs the private one, as in ownmind-git-pre-commit.
+      (
+        if [ -d "$HOME/.ownmind/runtime/current/bin" ]; then PATH="$HOME/.ownmind/runtime/current/bin:$PATH"; export PATH;
+        elif [ -f "$HOME/.ownmind/runtime/current/node.exe" ]; then PATH="$HOME/.ownmind/runtime/current:$PATH"; export PATH; fi
+        run_hook node "$HOME/.ownmind/hooks/ownmind-public-check.js" pre-push "$@"
+      ) || exit 1
+      ;;
+  esac
+fi
 
 # 1. The global hooks path from before OwnMind, never this directory itself.
 if [ -f "$here/.previous-hooks-path" ]; then

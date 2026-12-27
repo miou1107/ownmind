@@ -46,7 +46,7 @@ function fakeQuery(answers) {
 const EMPTY = [];
 const baseAnswers = () => [
   ['AS inits_24h', [{ last_init_at: '2026-10-08T01:00:00Z', inits_24h: 3, inits_7d: 20 }]],
-  ['GROUP BY machine', [{ machine: 'TANK', api_host: 'fapa.welcometw.com', last_reported_at: '2026-10-08T00:00:00Z' }]],
+  ['GROUP BY machine', [{ machine: 'TANK', api_host: 'mind.example.com', last_reported_at: '2026-10-08T00:00:00Z' }]],
   ['LEFT JOIN hb ON', EMPTY],
   ["WHERE user_id = $1 AND event = 'iron_rule_compliance'", [
     { rule_code: 'IR-004', current: true, comply: 80, skip: 1, violate: 3 },
@@ -95,7 +95,7 @@ const adminUser = { id: 1, role: 'admin' };
 const NOW = new Date('2026-10-08T03:00:00Z');
 const build = (u = user, answers = baseAnswers(), over = {}) => {
   const fq = fakeQuery(answers);
-  return buildOverview({ query: fq.query, user: u, rangeDays: 7, canonicalHost: 'fapa.welcometw.com', now: NOW, ...over })
+  return buildOverview({ query: fq.query, user: u, rangeDays: 7, canonicalHost: 'mind.example.com', now: NOW, ...over })
     .then((o) => ({ o, calls: fq.calls }));
 };
 
@@ -306,7 +306,7 @@ describe('buildOverview — footer lights', () => {
     const a = baseAnswers();
     a[1] = ['GROUP BY machine', [
       { machine: 'LAPTOP-OLD-HOST', api_host: 'old-host.example.com', last_reported_at: '2026-10-08T00:00:00Z' },
-      { machine: 'TANK', api_host: 'fapa.welcometw.com', last_reported_at: '2026-10-08T00:00:00Z' },
+      { machine: 'TANK', api_host: 'mind.example.com', last_reported_at: '2026-10-08T00:00:00Z' },
     ]];
     const { o } = await build(user, a);
     assert.equal(o.lights.reporting.state, 'bad');
@@ -366,7 +366,7 @@ describe('the route', () => {
     const router = createOverviewRouter({
       query,
       auth: (req, _res, next) => { req.user = { id: 7, role: 'user' }; next(); },
-      canonicalUrl: () => 'https://fapa.welcometw.com/ownmind',
+      canonicalUrl: () => 'https://mind.example.com/ownmind',
       now: () => NOW,
     });
     const app = express();
