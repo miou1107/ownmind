@@ -565,8 +565,11 @@ describe('the MCP side', () => {
     assert.match(handler, /scheduled_run: scheduledRun,/);
   });
 
-  it('nothing yet tells the AI to write such a card unasked — the trial is DaaS only (part 2)', () => {
-    assert.doesNotMatch(tool('ownmind_task_create'), /without being asked|on your own/i);
+  it('the text every project gets does not tell the AI to write such a card unasked — the trial is DaaS only (part 2)', () => {
+    // Part 2 adds that sentence for a DaaS session only, through taskCreateDescription
+    // (tests/task-origin.test.js, tests/task-origin-client.test.js).
+    assert.doesNotMatch(tool('ownmind_task_create'), /without being asked|without waiting to be asked|on your own/i);
+    assert.match(tool('ownmind_task_create'), /taskCreateDescription\(/);
   });
 });
 

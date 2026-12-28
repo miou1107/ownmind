@@ -25,7 +25,7 @@ import { missingSkillsFor, missingSkillNotice } from './missing-skills.js';
 import { t } from './i18n.js';
 import { checkPendingItems, contextNote } from './pending-items.js';
 import { readCredentials, resolveProjectName } from '../../shared/helpers.js';
-import { fetchProjectTasks } from './fetch-project-tasks.js';
+import { fetchProjectTasks, fetchUnseenResults } from './fetch-project-tasks.js';
 import { fetchPendingHandoffs, mergeHandoffs, markConsolidationShown, consolidationMarksOn } from './session-live-state.js';
 import { projectAliases } from './project-aliases.js';
 import { localDateOnly, localIsoTimestamp } from '../../shared/local-date.js';
@@ -89,8 +89,14 @@ const pendingItems = checkPendingItems({ t }).catch(() => ({ text: null }));
 
 try {
   const { apiKey, apiUrl } = readCredentials();
-  const tasks = await fetchProjectTasks({ apiUrl, apiKey, project: projectName });
+  // Issue #242, part 2: results not told yet, live beside the cards and never cached; the two
+  // requests run together so neither timeout adds to the other.
+  const [tasks, taskResults] = await Promise.all([
+    fetchProjectTasks({ apiUrl, apiKey, project: projectName }),
+    fetchUnseenResults({ apiUrl, apiKey, project: projectName }),
+  ]);
   if (tasks) initData = { ...initData, tasks };
+  if (taskResults) initData = { ...initData, task_results: taskResults };
 } catch { /* a reminder; its absence must never cost the session its context */ }
 
 let notifications = null;

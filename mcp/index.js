@@ -17,6 +17,7 @@ import { composeToolResponse } from "./lib/compose-tool-response.js";
 import { isNetworkError, readMemoryCache, readHookInitPayload, writeMemoryCache, localSearch, findCachedMemory, enqueueOperation, readQueue, replayQueue, formatCacheAge } from './offline.js';
 import { runMemorySearch } from './lib/memory-search.js';
 import { runKeepingAction, saveNotice, assertEvidence, taskDoneNotice, taskDeferNotice, taskRescheduleNotice } from './lib/memory-keeping.js';
+import { taskCreateDescription } from './lib/task-create-description.js';
 import { appendCompliance, readComplianceEvents } from '../shared/compliance.js';
 import { RULE_FULL_LAYER_SYNC, getEventDisplayName } from '../shared/lint-event-types.js';
 import { shouldRetryForSyncToken, applyNewToken } from './lib/sync-token-retry.js';
@@ -287,6 +288,7 @@ const TYPE_MAP = {
   ownmind_task_done: 'Task card finished',
   ownmind_task_drop: 'Task card handed back',
   ownmind_task_reschedule: 'Task card time changed',
+  ownmind_task_result_seen: 'Task card result told',
   ownmind_task_reopen: 'Task card reopened',
   ownmind_bug_report_status: 'Bug report status recorded',
   ownmind_dismiss_notice: 'Notice turned off',
@@ -881,7 +883,9 @@ const TOOLS = [
   // ran and what it printed is the evidence, and ownmind_task_reopen is the undo.
   {
     name: "ownmind_task_create",
-    description: "Write a task card for one AI session to pick up later: a project, a title, and a body that is the whole brief (at most 4000 characters — a card that needs more is more than one session's work; split it). Use when the person says to queue, park, or hand off a piece of work rather than do it now. Set auto=true only when the person says it may be done unattended.",
+    // Issue #242, part 2: in a DaaS session only (the trial), one more sentence has the AI write
+    // a card for a check that has to wait (mcp/lib/task-create-description.js).
+    description: taskCreateDescription("Write a task card for one AI session to pick up later: a project, a title, and a body that is the whole brief (at most 4000 characters — a card that needs more is more than one session's work; split it). Use when the person says to queue, park, or hand off a piece of work rather than do it now. Set auto=true only when the person says it may be done unattended.", AUTO_PROJECT),
     inputSchema: {
       type: "object",
       properties: {
@@ -958,6 +962,19 @@ const TOOLS = [
         not_before: { type: "string", description: "The new time: ISO 8601 with the person's offset, e.g. 2026-12-18T11:00:00+08:00, later than now. An empty string clears it, so the card can be taken now" },
       },
       required: ["id", "not_before"],
+    },
+  },
+  // Issue #242, part 2: the person was told a finished card's result, so the next conversation
+  // in the project stops listing it. Never a run's: nobody was told there.
+  {
+    name: "ownmind_task_result_seen",
+    description: "Record that the person has been told the result of a finished task card, so the next conversation in its project stops listing it. Call it right after you told the person the result in this conversation, once per card. Never from a scheduled or unattended run, never before you have told them, and never for a result you did not tell: the listing is how the result reaches them. Only the person who opened the card can.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "number", description: "Card id" },
+      },
+      required: ["id"],
     },
   },
   {
@@ -1694,6 +1711,14 @@ async function handleTool(name, args) {
       logEvent('task_reschedule', { id: args.id, cleared: !args.not_before });
       const notice = taskRescheduleNotice(data);
       return notice ? { ...data, notice } : data;
+    }
+
+    case "ownmind_task_result_seen": {
+      const data = await callApi("PUT", `/api/tasks/${encodeURIComponent(String(args.id))}/result-seen`, {
+        sync_token: currentSyncToken,
+      });
+      logEvent('task_result_seen', { id: args.id });
+      return data;
     }
 
     case "ownmind_bug_report_status": {

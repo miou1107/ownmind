@@ -30,9 +30,11 @@ describe('v1.17.71 — add-post-tool-use-hook idempotent merge', () => {
     assert.equal(r.status, 'created');
     const s = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
     assert.ok(Array.isArray(s.hooks.PostToolUse));
-    assert.equal(s.hooks.PostToolUse.length, 1);
+    // Issue #242, part 2: the task-origin entry comes with it (tests/task-origin.test.js).
+    assert.equal(s.hooks.PostToolUse.length, 2);
     assert.equal(s.hooks.PostToolUse[0].matcher, 'mcp__ownmind__.*');
     assert.match(s.hooks.PostToolUse[0].hooks[0].command, /ownmind-tty-echo\.cjs/);
+    assert.equal(s.hooks.PostToolUse[1].matcher, 'mcp__ownmind__ownmind_task_create');
   });
 
   it('settings.json exists but has no hooks block → status=added, existing config preserved', () => {
@@ -59,9 +61,10 @@ describe('v1.17.71 — add-post-tool-use-hook idempotent merge', () => {
     const r = helper.addHook(settingsPath, OWNMIND_DIR);
     assert.equal(r.status, 'added');
     const s = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-    assert.equal(s.hooks.PostToolUse.length, 2, '原有 hook 應保留 + 新加');
+    assert.equal(s.hooks.PostToolUse.length, 3, 'the existing hook is kept and both OwnMind entries are appended');
     assert.equal(s.hooks.PostToolUse[0].matcher, 'Bash');
     assert.equal(s.hooks.PostToolUse[1].matcher, 'mcp__ownmind__.*');
+    assert.equal(s.hooks.PostToolUse[2].matcher, 'mcp__ownmind__ownmind_task_create');
   });
 
   it('OwnMind hook already exists → status=skipped, no duplicate added', () => {
@@ -69,7 +72,7 @@ describe('v1.17.71 — add-post-tool-use-hook idempotent merge', () => {
     const r = helper.addHook(settingsPath, OWNMIND_DIR);
     assert.equal(r.status, 'skipped');
     const s = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-    assert.equal(s.hooks.PostToolUse.length, 1, 'idempotent — 不重複加');
+    assert.equal(s.hooks.PostToolUse.length, 2, 'idempotent: neither entry is added twice');
   });
 
   it('broken JSON → status=error, settings.json is not modified', () => {

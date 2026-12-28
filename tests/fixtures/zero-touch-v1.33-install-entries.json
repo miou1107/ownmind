@@ -1,5 +1,5 @@
 {
-  "generatedFrom": "install.sh at origin/main 0dc8d4d06c33547eb36131e7df76d3550abe29b6",
+  "generatedFrom": "install.sh at origin/main 0dc8d4d06c33547eb36131e7df76d3550abe29b6, plus the task-origin PostToolUse entry add-post-tool-use-hook.cjs writes since issue #242 part 2",
   "settings": {
     "mcpServers": {
       "ownmind": {
@@ -24,6 +24,15 @@
               "command": "node \"{HOME}/.ownmind/hooks/ownmind-tty-echo.cjs\""
             }
           ]
+        },
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "node \"{HOME}/.ownmind/hooks/ownmind-task-origin.js\""
+            }
+          ],
+          "matcher": "mcp__ownmind__ownmind_task_create"
         }
       ],
       "Stop": [

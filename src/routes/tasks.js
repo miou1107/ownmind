@@ -4,7 +4,9 @@ import { isAtLeast } from '../middleware/adminAuth.js';
 import {
   normalizeTaskCreate, normalizeTaskDone, normalizeTaskDefer, normalizeTaskReschedule, claimNote, reopenNote,
   deferNote, deferLimitNote, rescheduleNote, CLAIM_TTL_HOURS, TASK_STATUSES, MAX_DEFERS,
+  normalizeTaskOrigin, previewResult, ORIGIN_WINDOW_MINUTES, MAX_UNSEEN_RESULTS,
 } from '../../shared/task-body.js';
+import { CARD_PROJECT, CARD_TITLE_PREFIX } from './memory-consolidation.js';
 
 /**
  * Task cards an AI session can pick up (v1.31.3).
@@ -23,9 +25,16 @@ import {
  *                         opened it only (PR #243 review)
  *   PUT    /:id/review   close a done card (kept for older consoles; done is terminal now)
  *   PUT    /:id/reopen   send a done or reviewed card back to open — owner or admin (v1.33.0)
+ *   PUT    /:id/origin   record the conversation a card was written in — its owner, once, within
+ *                         ORIGIN_WINDOW_MINUTES of the create (issue #242, part 2)
+ *   GET    /?results=unseen&project=  the caller's finished cards whose result they were not
+ *                         told yet (issue #242, part 2)
+ *   PUT    /:id/result-seen  the owner was told the result (issue #242, part 2)
  *
  * Visibility is one predicate (`visibleWhere`): a private card is seen by its owner and its
- * holder and nobody else.
+ * holder and nobody else. A card's `origin` (its conversation, folder and machine) is its
+ * owner's alone, whoever may see the card: `ownerOnly` drops it from every answer for anyone
+ * else (the maintainer's decision, issue #242).
  *
  * v1.33.0: `done` closes the card. It used to wait for the person to press 審過, and nobody
  * did, so the evidence the AI would have shown a reviewer is now required on the call
@@ -67,7 +76,7 @@ const WAIT_COLUMNS = `t.not_before, t.defer_count, ${tooEarly('t')} AS too_early
 const CARD_COLUMNS = `
   t.id, t.user_id, t.project, t.title, t.body, t.status, t.is_private, t.auto, t.links,
   t.claimed_by, t.claimed_tool, t.claimed_session, t.claimed_at, t.result, t.evidence, t.done_at,
-  t.reviewed_by, t.reviewed_at, t.created_at, t.updated_at, ${WAIT_COLUMNS},
+  t.reviewed_by, t.reviewed_at, t.created_at, t.updated_at, ${WAIT_COLUMNS}, t.origin,
   owner.name AS owner_name, holder.name AS holder_name`;
 
 // What a list carries by default: enough to pick a card, never the 4000-character body of
@@ -81,6 +90,18 @@ const CARD_JOINS = `
   FROM tasks t
   LEFT JOIN users owner ON owner.id = t.user_id
   LEFT JOIN users holder ON holder.id = t.claimed_by`;
+
+/**
+ * Issue #242, part 2: a card's `origin` is for its owner only. Cards are visible to colleagues
+ * by default; a working folder and a machine name are not theirs to read (issue #242). Every answer
+ * that may carry it goes through here.
+ */
+export function ownerOnly(row, uid) {
+  if (!row || typeof row !== 'object' || !('origin' in row)) return row;
+  if (row.user_id != null && Number(row.user_id) === Number(uid)) return row;
+  const { origin, ...rest } = row;
+  return rest;
+}
 
 export function createTasksRouter({ query, auth, logger = console }) {
   const router = Router();
@@ -121,6 +142,7 @@ export function createTasksRouter({ query, auth, logger = console }) {
     try {
       const uid = req.user.id;
       const project = typeof req.query.project === 'string' ? req.query.project.trim() : '';
+      if (req.query.results === 'unseen') return await unseenResults(req, res, project);
       const columns = req.query.full === 'true' ? CARD_COLUMNS : LIST_COLUMNS;
       // Each branch builds its own parameter list: Postgres refuses a statement that is
       // handed a parameter it never references, so `values` cannot start with the caller's
@@ -167,7 +189,7 @@ export function createTasksRouter({ query, auth, logger = console }) {
           LIMIT ${LIST_LIMIT}`,
         values,
       );
-      res.json(r.rows);
+      res.json(r.rows.map((row) => ownerOnly(row, uid)));
     } catch (err) {
       logger.error('task list failed', { error: err.message });
       res.status(500).json({ error: 'Query failed' });
@@ -251,7 +273,8 @@ export function createTasksRouter({ query, auth, logger = console }) {
       if (!n.ok) return res.status(400).json({ error: n.error });
       const r = await query(
         `UPDATE tasks SET status = 'done', result = $3, links = links || $4::jsonb, evidence = $5,
-                done_at = NOW(), updated_at = NOW()
+                done_at = NOW(), updated_at = NOW(),
+                result_seen_at = CASE WHEN user_id = $2 AND auto = FALSE THEN NOW() ELSE NULL END
           WHERE id = $1 AND status = 'claimed' AND claimed_by = $2
           RETURNING id, project, title, status, result, evidence, links, done_at`,
         [req.params.id, req.user.id, n.result, JSON.stringify(n.links), n.evidence],
@@ -407,7 +430,7 @@ export function createTasksRouter({ query, auth, logger = console }) {
         `UPDATE tasks SET status = 'open', body = body || $2,
                 claimed_by = NULL, claimed_tool = NULL, claimed_session = NULL, claimed_at = NULL,
                 result = NULL, evidence = NULL, done_at = NULL, reviewed_by = NULL, reviewed_at = NULL,
-                not_before = NULL, defer_count = 0, updated_at = NOW()
+                not_before = NULL, defer_count = 0, result_seen_at = NULL, updated_at = NOW()
           WHERE id = $1 AND status IN ('done', 'reviewed')
           RETURNING id, project, title, status, body`,
         [req.params.id, note],
@@ -417,6 +440,93 @@ export function createTasksRouter({ query, auth, logger = console }) {
     } catch (err) {
       logger.error('task reopen failed', { error: err.message });
       res.status(500).json({ error: 'Failed to reopen task' });
+    }
+  });
+
+  /**
+   * PUT /:id/origin — issue #242, part 2. hooks/ownmind-task-origin.js sends the conversation a
+   * card was written in, seconds after the create. One UPDATE decides: the caller opened the
+   * card, nothing is recorded yet, and the card is at most ORIGIN_WINDOW_MINUTES old. A later
+   * write would be someone relabelling a card, not the hook. Nothing else changes, not even
+   * updated_at: the card's content did not move.
+   */
+  router.put('/:id/origin', async (req, res) => {
+    try {
+      const n = normalizeTaskOrigin(req.body);
+      if (!n.ok) return res.status(400).json({ error: n.error });
+      const uid = req.user.id;
+      const r = await query(
+        `UPDATE tasks SET origin = $3::jsonb
+          WHERE id = $1 AND user_id = $2 AND origin IS NULL
+            AND created_at > NOW() - INTERVAL '${Number(ORIGIN_WINDOW_MINUTES)} minutes'
+          RETURNING id, origin`,
+        [req.params.id, uid, JSON.stringify(n.origin)],
+      );
+      if (r.rows[0]) return res.json(r.rows[0]);
+      const row = await findVisible(req.params.id, uid);
+      if (!row) return res.status(404).json({ error: 'Task not found' });
+      if (Number(row.user_id) !== Number(uid)) {
+        return res.status(403).json({ error: `Only the person who opened card #${row.id} can record where it was written` });
+      }
+      // Never repeat the stored origin back: the answer is about the refusal.
+      if (row.origin) return res.status(409).json({ error: `Card #${row.id} already records the conversation it was written in` });
+      return res.status(409).json({ error: `Card #${row.id} was written more than ${ORIGIN_WINDOW_MINUTES} minutes ago; its conversation is no longer recorded` });
+    } catch (err) {
+      logger.error('task origin failed', { error: err.message });
+      res.status(500).json({ error: 'Failed to record where the task was written' });
+    }
+  });
+
+  /**
+   * GET /?results=unseen&project= — issue #242, part 2. The caller's own cards in that project
+   * that are done or reviewed and whose result they were not told yet, newest first, at most
+   * MAX_UNSEEN_RESULTS, each result cut short. Not the monthly memory-consolidation card: it
+   * has its own report (report_shown_at). A card handed back unfinished is open, not here.
+   * Answers an object, not a list, so a hook talking to an older server — which answers this
+   * with the project's open cards — can tell the difference and print nothing.
+   */
+  async function unseenResults(req, res, project) {
+    if (!project) return res.status(400).json({ error: 'project is required with results=unseen' });
+    const r = await query(
+      `SELECT t.id, t.user_id, t.project, t.title, t.status, t.auto, t.result, t.links, t.done_at, t.origin,
+              holder.name AS holder_name, COUNT(*) OVER () AS total
+         FROM tasks t LEFT JOIN users holder ON holder.id = t.claimed_by
+        WHERE t.user_id = $1 AND t.project = $2 AND t.status IN ('done', 'reviewed')
+          AND t.result_seen_at IS NULL
+          AND NOT (t.project = $3 AND t.title LIKE $4)
+        ORDER BY t.done_at DESC NULLS LAST, t.id DESC
+        LIMIT ${Number(MAX_UNSEEN_RESULTS)}`,
+      [req.user.id, project, CARD_PROJECT, `${CARD_TITLE_PREFIX}%`],
+    );
+    const total = r.rows.length > 0 ? Number(r.rows[0].total) || r.rows.length : 0;
+    const results = r.rows.map(({ total: _total, result, ...row }) => ownerOnly({ ...row, ...previewResult(result) }, req.user.id));
+    return res.json({ project, results, total });
+  }
+
+  /**
+   * PUT /:id/result-seen — issue #242, part 2. The AI told the card's owner its result in the
+   * conversation, so the next one stops listing it. The owner's done or reviewed card only; the
+   * first time stays, so a second call answers the same instant.
+   */
+  router.put('/:id/result-seen', async (req, res) => {
+    try {
+      const uid = req.user.id;
+      const r = await query(
+        `UPDATE tasks SET result_seen_at = COALESCE(result_seen_at, NOW())
+          WHERE id = $1 AND user_id = $2 AND status IN ('done', 'reviewed')
+          RETURNING id, status, result_seen_at`,
+        [req.params.id, uid],
+      );
+      if (r.rows[0]) return res.json(r.rows[0]);
+      const row = await findVisible(req.params.id, uid);
+      if (!row) return res.status(404).json({ error: 'Task not found' });
+      if (Number(row.user_id) !== Number(uid)) {
+        return res.status(403).json({ error: `Only the person who opened card #${row.id} can mark its result seen` });
+      }
+      return res.status(409).json({ error: `Card #${row.id} is ${row.status}; only a finished card has a result to mark seen`, status: row.status });
+    } catch (err) {
+      logger.error('task result-seen failed', { error: err.message });
+      res.status(500).json({ error: 'Failed to mark the task result seen' });
     }
   });
 
