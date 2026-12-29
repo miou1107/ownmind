@@ -1,7 +1,9 @@
 # A card remembers its conversation, and its result comes back
 
-Issue #242, part 2 of 2, first half (the split the maintainer asked for in
-https://github.com/miou1107/ownmind/issues/242#issuecomment-7941242345). Part 1 is v1.33.24
+Issue #242, part 2 of 2 (the two PRs the maintainer asked for in
+https://github.com/miou1107/ownmind/issues/242#issuecomment-7941242345), first half. Part 2 was
+to carry the missed-card check as well; splitting it off is the requester's choice (see
+"Decisions taken here"), not the maintainer's. Part 1 is v1.33.24
 (`openspec/changes/v1.33.24-a-card-that-waits-for-its-time/`).
 
 ## Why
@@ -73,6 +75,10 @@ are what stop that, and the server cannot tell.
 
 ## Decisions taken here (reviewer may change)
 
+- **The missed-card check waits for PR #247** (the requester, 2026-12-28). The maintainer's
+  comment puts it in this part; PR #247 adds `hooks/lib/turn-record.js`, which reads what a turn
+  did, and the check needs exactly that. Written now, it would read the transcript a second way
+  and collide with PR #247's changes to `hooks/ownmind-reply-lint.js`.
 - **When a result counts as seen**: when the AI calls `ownmind_task_result_seen` after telling
   the person (the requester, 2026-12-28). Not when it was put into a context.
 - **Where it is listed**: only conversations in the card's project (the requester). A card written in
