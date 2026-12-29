@@ -18,7 +18,7 @@
 - [x] `mcp/index.js` — `ownmind_task_result_seen`; `mcp/lib/task-create-description.js` — the
       DaaS-only sentence
 - [x] `docs/task-runner.md`, `docs/setup-claude-code.md`
-- [x] CHANGELOG, FILELIST (未發版)
+- [x] CHANGELOG, FILELIST (v1.33.27)
 - [ ] Next PR, after PR #247: the rule-based check that a reply naming a later check was followed
       by a card (Stop hook, log only during the trial). Not in this change.
 - [ ] Deploy: migration 038 runs at start. the maintainer's call.

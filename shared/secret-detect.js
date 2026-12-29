@@ -348,8 +348,8 @@ export const SECRET_REGEXES = [
     pattern: /sk-(?!ant-)[A-Za-z0-9_-]{20,}/,
   },
   // v1.19.10: OwnMind pre-defined key prefixes.
-  // Tied to the 2026-05-22 incident where 'vin-ownmind-admin-2026' and
-  // similar literal keys were committed to a public repo.
+  // Tied to the 2026-05-22 incident where keys with a
+  // name anyone could guess were committed to a public repo.
   {
     name: 'ownmind_predefined_key',
     pattern: /\b(?:vin-)?ownmind-(?:admin|super|user|api)-[A-Za-z0-9-]{2,}\b/i,

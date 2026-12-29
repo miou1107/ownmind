@@ -1,6 +1,12 @@
 # OwnMind 檔案結構
 
-## 未發版修改（2026-12-28，排程做完的任務卡，下次開對話時 AI 會告訴你結果，issue #242 第二部分的前半）
+## v1.33.27 修改（2026-12-29，排程做完的任務卡，下次開對話時 AI 會告訴你結果，issue #242 第二部分的前半；記憶整理只會有一個 AI 在做）
+
+package.json, package-lock.json                          — version 1.33.27
+README.md, docs/README.zh-TW.md, docs/README.ja.md       — current version v1.33.27
+shared/secret-detect.js, tests/secret-detect-unit.test.js — the sample of an OwnMind key with a predictable name is a made-up one
+
+### 排程做完的任務卡，下次開對話時 AI 會告訴你結果
 
 db/038_task_origin_result_seen.sql (new)                 — tasks.origin (JSONB), tasks.result_seen_at (TIMESTAMPTZ); cards already done or reviewed are marked seen at their close, only in the run that adds the column; partial index tasks_unseen_result_idx for the unseen lookup; additive
 shared/task-body.js                                      — ORIGIN_WINDOW_MINUTES = 10, ORIGIN_LIMITS (session_id 200, cwd 1000, machine 255), normalizeTaskOrigin; MAX_UNSEEN_RESULTS = 3, RESULT_PREVIEW_LENGTH = 300, previewResult (cut by code points, marked)
@@ -21,7 +27,7 @@ tests/task-origin-real-db.test.js (new)                  — the same SQL agains
 tests/add-post-tool-use-hook.test.js, tests/private-node-config-shapes.test.js, tests/task-not-before.test.js — the second PostToolUse entry; the create text every project gets still has no later-check sentence
 tests/fixtures/zero-touch-v1.33-install-entries.json, tests/zero-touch-acceptance.e2e.mjs — the fixture holds the task-origin entry; a developer's own older settings may gain exactly that one entry
 
-## 未發版修改（2026-12-23，記憶整理卡：另一個視窗已經領了，新視窗的 AI 就停下來）
+### 記憶整理卡：另一個視窗已經領了，新視窗的 AI 就停下來
 
 hooks/lib/render-session-context.js                      — the consolidation card line claims with scheduled_run: true, says the claim is refused when any session holds the card (this person's other sessions included) and the subagent stops there, and why: a plain claim moves the card from the other session
 skills/ownmind-consolidate.md                            — step 1 claims with scheduled_run: true (refused when any session holds the card, this one too), claims once more when the refusal says the card became free just now, and otherwise stops, returning who holds it and since when; a claim nobody finishes is handed back within one to two days (daily sweep, claims older than 24 hours); the conversation that started the subagent drops the card and starts it again only when the person says the other run has stopped
