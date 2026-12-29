@@ -196,3 +196,39 @@ export function claimNote(kind, { name, reason, at }) {
   if (kind === 'expired') return `\n\n[claim expired ${when}] ${name || 'the holder'} did not finish within ${CLAIM_TTL_HOURS} hours; the card is open again.`;
   return `\n\n[dropped ${when} by ${name || 'the holder'}] ${text(reason) || 'no reason given'}`;
 }
+
+/**
+ * Issue #242, part 2: where a card was written — the Claude Code conversation, its working
+ * folder and the machine — recorded once by hooks/ownmind-task-origin.js right after the
+ * create, and only within ORIGIN_WINDOW_MINUTES of it. Only the card's owner ever reads it back.
+ */
+export const ORIGIN_WINDOW_MINUTES = 10;
+export const ORIGIN_LIMITS = Object.freeze({ session_id: 200, cwd: 1000, machine: 255 });
+
+/**
+ * @returns {{ ok: true, origin: { session_id: string, cwd: string, machine: string } } | { ok: false, error: string }}
+ */
+export function normalizeTaskOrigin(args) {
+  const a = (args && typeof args === 'object' && !Array.isArray(args)) ? args : {};
+  const origin = {};
+  for (const [field, max] of Object.entries(ORIGIN_LIMITS)) {
+    const v = text(a[field]);
+    if (!v || v.length > max) return { ok: false, error: `${field} must be text of 1 to ${max} characters` };
+    origin[field] = v;
+  }
+  return { ok: true, origin };
+}
+
+/** Results the owner has not been told, at most this many at the start of a conversation. */
+export const MAX_UNSEEN_RESULTS = 3;
+export const RESULT_PREVIEW_LENGTH = 300;
+
+/**
+ * A result cut to RESULT_PREVIEW_LENGTH characters (code points, so an emoji is never halved),
+ * with `…` and `result_cut: true` when it was cut.
+ */
+export function previewResult(result) {
+  const chars = Array.from(typeof result === 'string' ? result : '');
+  if (chars.length <= RESULT_PREVIEW_LENGTH) return { result: chars.join(''), result_cut: false };
+  return { result: `${chars.slice(0, RESULT_PREVIEW_LENGTH).join('')}…`, result_cut: true };
+}

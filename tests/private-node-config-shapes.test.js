@@ -55,6 +55,8 @@ const SNAPSHOT_SETTINGS = {
   hooks: {
     PostToolUse: [
       { matcher: 'mcp__ownmind__.*', hooks: [{ type: 'command', command: 'node "/Users/snap/.ownmind/hooks/ownmind-tty-echo.cjs"' }] },
+      // Issue #242, part 2: written by the same helper, through ensureEntry (hooks first).
+      { hooks: [{ type: 'command', command: 'node "/Users/snap/.ownmind/hooks/ownmind-task-origin.js"' }], matcher: 'mcp__ownmind__ownmind_task_create' },
     ],
     Stop: [
       { hooks: [{ type: 'command', command: 'node "/Users/snap/.ownmind/hooks/ownmind-reply-lint.js"' }] },

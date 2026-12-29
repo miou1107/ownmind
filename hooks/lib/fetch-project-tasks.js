@@ -63,3 +63,38 @@ export async function fetchProjectTasks({ apiUrl, apiKey, project, fetchJson = g
     return null;
   }
 }
+
+/**
+ * Issue #242, part 2 — results of this person's cards in this project that nobody has told
+ * them yet, for the session-start block. Live, like the cards: never part of the cached init.
+ *
+ * The server answers an object. A list means an older server that does not know
+ * `results=unseen` and answered with the project's open cards: those are not results, so
+ * nothing is said. Nothing to tell, or no answer: null, which the renderer treats as no block.
+ *
+ * @returns {Promise<{ project: string, total: number, results: Array }|null>}
+ */
+export async function fetchUnseenResults({ apiUrl, apiKey, project, fetchJson = getJson }) {
+  if (!apiUrl || !apiKey || !project) return null;
+  try {
+    const res = await fetchJson(`${apiUrl.replace(/\/$/, '')}/api/tasks?results=unseen&project=${encodeURIComponent(project)}`, apiKey);
+    if (res.status !== 200) return null;
+    const body = JSON.parse(res.body);
+    if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.results)) return null;
+    const results = body.results
+      .filter((r) => r && typeof r === 'object' && r.id != null)
+      .map((r) => ({
+        id: r.id,
+        title: r.title,
+        result: typeof r.result === 'string' ? r.result : '',
+        links: r.links && typeof r.links === 'object' && !Array.isArray(r.links) ? r.links : {},
+        done_at: r.done_at || null,
+        holder: r.holder_name || null,
+      }));
+    if (results.length === 0) return null;
+    const total = Number.isFinite(Number(body.total)) ? Math.max(Number(body.total), results.length) : results.length;
+    return { project, total, results };
+  } catch {
+    return null;
+  }
+}

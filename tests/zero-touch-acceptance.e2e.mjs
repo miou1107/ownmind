@@ -469,7 +469,14 @@ test('Step 4: on a machine that already runs OwnMind (git and node present), thi
   const beforeSet = new Set(before.hooks.map(show));
   const afterSet = new Set(after.hooks.map(show));
   const removed = [...beforeSet].filter((h) => !afterSet.has(h));
-  const added = [...afterSet].filter((h) => !beforeSet.has(h));
+  // Issue #242, part 2: install.sh now registers one more PostToolUse entry, the task-origin
+  // hook. A starting file older than that (a developer's own, from before the upgrade) gains it
+  // once; the CI fixture already holds it and must come out unchanged. Nothing else may appear.
+  const NEW_SINCE_FIXTURE = /ownmind-task-origin/;
+  const added = [...afterSet].filter((h) => !beforeSet.has(h) && !NEW_SINCE_FIXTURE.test(h));
+  assert.equal(after.hooks.filter((h) => NEW_SINCE_FIXTURE.test(h.command)).length, 1,
+    'the task-origin hook must be registered exactly once');
+  const withoutNew = (hooks) => hooks.filter((h) => !NEW_SINCE_FIXTURE.test(h.command)).length;
   evidence.step4 = {
     source,
     head,
@@ -480,10 +487,10 @@ test('Step 4: on a machine that already runs OwnMind (git and node present), thi
     mcpBefore: show(before.mcp),
     mcpAfter: show(after.mcp),
     identical: removed.length === 0 && added.length === 0 && show(before.mcp) === show(after.mcp)
-      && before.hooks.length === after.hooks.length,
+      && withoutNew(before.hooks) === withoutNew(after.hooks),
   };
   assert.deepEqual({ removed, added }, { removed: [], added: [] }, 'OwnMind hook commands changed');
-  assert.equal(after.hooks.length, before.hooks.length, 'the number of OwnMind hook entries changed');
+  assert.equal(withoutNew(after.hooks), withoutNew(before.hooks), 'the number of OwnMind hook entries changed');
   assert.deepEqual(after.mcp, before.mcp, `mcpServers.ownmind changed: ${show(before.mcp)} -> ${show(after.mcp)}`);
   assert.ok(!path.isAbsolute(after.mcp.command), `with a system node the MCP command stays a bare name, got ${show(after.mcp.command)}`);
 });

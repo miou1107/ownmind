@@ -23,7 +23,7 @@ import { runConditionalSync, SESSION_START_BUDGET_MS } from './lib/conditional-s
 // the first place.
 import { syncEnforcementBundle } from './lib/conditional-sync-cli.js';
 import { renderSessionContext } from './lib/render-session-context.js';
-import { fetchProjectTasks } from './lib/fetch-project-tasks.js';
+import { fetchProjectTasks, fetchUnseenResults } from './lib/fetch-project-tasks.js';
 import { fetchPendingHandoffs, mergeHandoffs, markConsolidationShown, consolidationMarksOn } from './lib/session-live-state.js';
 import { projectAliases } from './lib/project-aliases.js';
 import { missingSkillsFor, missingSkillNotice } from './lib/missing-skills.js';
@@ -416,8 +416,14 @@ async function main() {
   const projectName = PROJECT_NAME;
 
   try {
-    const tasks = await fetchProjectTasks({ apiUrl, apiKey, project: projectName });
+    // Issue #242, part 2: results not told yet, live beside the cards and never cached; the
+    // two requests run together so neither timeout adds to the other.
+    const [tasks, taskResults] = await Promise.all([
+      fetchProjectTasks({ apiUrl, apiKey, project: projectName }),
+      fetchUnseenResults({ apiUrl, apiKey, project: projectName }),
+    ]);
     if (tasks) initData = { ...initData, tasks };
+    if (taskResults) initData = { ...initData, task_results: taskResults };
   } catch { /* the block is a reminder; its absence must never cost the session its context */ }
 
   reportEvent(apiUrl, apiKey, 'init', { status: 'ok', ...sessionFieldsOf(readHookPayload()) });

@@ -34,6 +34,7 @@ changed and where, `evidence` holding the verification command and what it print
 to the branch or merge request. The card closes on that call.
 Call ownmind_log_session with lessons.
 Do not pick a second card.
+Never call ownmind_task_result_seen: nobody was told the result in this run.
 ```
 
 Run it at a time nobody is editing, so the collision warning (v1.31.2) has nothing to say.
@@ -80,6 +81,7 @@ the reason and `retry_at` set to when to look again. If the answer carries
 `needs_owner: true`, stop: the card was deferred too many times and its owner decides now.
 Otherwise schedule this same prompt once more, at the `not_before` the answer returned.
 Call ownmind_log_session with lessons.
+Never call ownmind_task_result_seen: nobody was told the result in this run.
 ```
 
 - A deferral is recorded on the card: the note, the new `not_before`, and `defer_count`.
@@ -111,9 +113,15 @@ Call ownmind_log_session with lessons.
 ## What the person does
 
 - Writes small cards, marks the safe ones `auto`.
-- The next morning, opens 任務卡 in the console: `done` cards carry the result and the link.
-  Review closes the card. A card that should go back to the queue is dropped by the session
-  that holds it (`ownmind_task_drop`), with the reason on the card.
+- Opens a conversation as usual. The next conversation in that project lists the results of
+  their finished cards that nobody has told them yet (at most three, newest first), and the
+  AI tells them each one, then calls `ownmind_task_result_seen` so it is not listed again. A
+  result stays on that list until then; it is never lost to a page nobody opens. A card the
+  person finished in a conversation themselves (one not marked `auto`) is not listed: they
+  were there. `done` closes the card; one closed by mistake goes back with
+  `ownmind_task_reopen`, and its next result is listed again.
+- A card a run handed back without finishing is open again, not a result: the Task cards list
+  at the start of the conversation shows it, with the reason on the card.
 - A card that keeps being dropped is a card that needs a person.
 
 ## What OwnMind guarantees
