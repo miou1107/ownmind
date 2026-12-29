@@ -223,7 +223,9 @@ export function consolidationContextLines(consolidation, { t, aliases = null }) 
     lines.push(`## Memory consolidation card #${card.id} is open${card.title ? ` (${card.title})` : ''}`);
     lines.push('Run it now in a background subagent (Agent tool) so the person is not kept waiting; '
       + 'do not work it in this conversation. The subagent follows the `ownmind-consolidate` skill: '
-      + `it starts with ownmind_task_claim({ id: ${card.id} }) — and stops if another session already holds the card — `
+      + `it starts with ownmind_task_claim({ id: ${card.id}, scheduled_run: true }), which is refused when any session `
+      + "already holds the card, this person's other sessions included, and the subagent stops there "
+      + '(a claim without scheduled_run would move the card from that other session and both would work it); '
       + 'then ownmind_consolidation_candidates, and ends with ownmind_task_done with evidence. '
       + 'Tell the person in one short line that the memory tidy-up is running in the background; do not list candidates to them.');
     lines.push('');

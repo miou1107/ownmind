@@ -918,7 +918,7 @@ const TOOLS = [
       type: "object",
       properties: {
         id: { type: "number", description: "Card id" },
-        scheduled_run: { type: "boolean", description: "true only when this session is a scheduled run with nobody in the conversation. Refused then unless the card is open, marked auto, opened by this person and held by nobody, this person's other sessions included" },
+        scheduled_run: { type: "boolean", description: "true only when this session is a scheduled run with nobody in the conversation, or the background subagent working the memory consolidation card. Refused then unless the card is open, marked auto, opened by this person and held by nobody, this person's other sessions included" },
       },
       required: ["id"],
     },

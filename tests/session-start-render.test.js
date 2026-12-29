@@ -392,7 +392,9 @@ describe('renderSessionContext — consolidation (v1.33.0)', () => {
     const out = renderSessionContext({ ...base, consolidation: { card: { id: 40, title: '整理記憶 2026-10', status: 'open' }, report: null, questions: [] } }, [], { tip: () => '', t: zh });
     assert.match(out, /## Memory consolidation card #40 is open \(整理記憶 2026-10\)/);
     assert.match(out, /background subagent \(Agent tool\)/);
-    assert.match(out, /ownmind_task_claim\(\{ id: 40 \}\)/);
+    // scheduled_run: a plain claim moves the card from the person's other session instead of
+    // being refused (tests/consolidation-claim-instructions.test.js).
+    assert.match(out, /ownmind_task_claim\(\{ id: 40, scheduled_run: true \}\)/);
     assert.match(out, /ownmind_consolidation_candidates/);
     assert.match(out, /`ownmind-consolidate` skill/);
     assert.doesNotMatch(out, /configs\/skills/);
