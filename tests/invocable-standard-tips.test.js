@@ -37,7 +37,7 @@ const HINT = '想把東西變成網址傳給人看？直接說「幫我發 pages
 
 const standardRow = (over = {}) => ({
   id: 869,
-  title: '[團隊] 發布網頁到 pages.fontrip.com',
+  title: '[團隊] 發布網頁到 pages.example.com',
   metadata: { user_invocable: true, invocation_hint: HINT },
   ...over,
 });

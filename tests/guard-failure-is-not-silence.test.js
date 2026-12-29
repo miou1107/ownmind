@@ -99,7 +99,7 @@ test('an edit hook whose credentials cannot be read still runs the path guard', 
   // `ci/projects.yml` used to be passed relative, which made the fixture depend on where the
   // checkout happens to sit: the guard resolves the repo from the file's own directory, and
   // a relative path resolves against the hook process's working directory. Run from inside
-  // company host's monorepo - `fontrip-agentic-process-automation/Projects/ownmind` - the same input
+  // company host's monorepo - `example-agentic-process-automation/Projects/ownmind` - the same input
   // lands on `Projects/ownmind/ci/projects.yml`, which `ci/**` correctly does not match, so
   // the hook said nothing and the test read that as the guard never running. That is the
   // guard behaving exactly as designed and the fixture asking it the wrong question.

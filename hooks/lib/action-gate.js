@@ -8,6 +8,7 @@
 
 import { randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { detectCommandTrigger } from '../../shared/helpers.js';
 import { writeReceipt, verifyReceipt, sealAsk, verifyAskSeal } from './gate-receipt.js';
@@ -21,6 +22,12 @@ import { writeReceipt, verifyReceipt, sealAsk, verifyAskSeal } from './gate-rece
 // (user-facing) routes through translations.
 let translate = null;
 try { ({ t: translate } = await import('./i18n.js')); } catch { /* gate must decide even with no message layer */ }
+// Guarded for the same reason. Without the first a pattern is matched against the whole line, and
+// without the second the owner is asked every time: both are what the gate did before they existed.
+let shell = null;
+try { shell = await import('../../shared/release-git.js'); } catch { /* whole lines, then */ }
+let typed = null;
+try { typed = await import('./typed-release.js'); } catch { /* ask, then */ }
 
 /**
  * Total message lookup: returns the localized string when the message layer works, and the
@@ -60,6 +67,35 @@ const TAG_PUSH = /git\s+push\b.*\s(?:refs\/tags\/)?(?:v\d|ima-v|ima-rc)/;
  * mentions like `git grep "docker build"` stay unmatched.
  */
 const DOCKER_BUILD = /(^|[;&|]\s*|\bsudo\s+)docker\s+build(\s|$)/;
+
+/**
+ * How a rule reads a line: all of it, as it always did, with one thing set aside.
+ *
+ * A rule about `git push … v1.2.0` found the version in the title of a pull request opened after
+ * the `&&`, and stopped four branch pushes on one machine in twelve days. A title releases nothing.
+ * So a match counts when it is still there without the titles and bodies in the line, or when it
+ * lies inside the one command a title belongs to (a rule about titles reads them as before). What
+ * no longer counts is a match that needs one command and the prose of another.
+ *
+ * The line is never cut into commands for this: a rule that reads from one command into the next
+ * (`git push … && ssh host "docker compose up"`) still does, and a line cut in the wrong place
+ * cannot hide a word from it. It is read the way the shell joins it, so a tag carried onto the next
+ * line with a backslash is on the line of its push; a rule that matched the command as it was typed
+ * and not as joined is still answered by the command as typed.
+ *
+ * @param {string} command
+ * @returns {(matches: (text: string) => boolean) => boolean}
+ */
+function reading(command) {
+  let quiet = null;
+  try {
+    if (shell?.withoutProse) quiet = shell.withoutProse(command);
+  } catch { /* the whole line, then */ }
+  if (!quiet) return (matches) => matches(command);
+  return (matches) => (matches(quiet.line)
+    ? matches(quiet.text) || quiet.owners.some((own) => matches(own))
+    : matches(command));
+}
 
 /**
  * Check if a command matches a guard's applies_pattern.
@@ -112,7 +148,8 @@ export function matchGuards(command, guards) {
   if (detected) triggers.add(detected);
 
   // Special case: version-tag pushes are deployments
-  if (TAG_PUSH.test(command)) triggers.add('deploy');
+  const read = reading(command);
+  if (read((text) => TAG_PUSH.test(text))) triggers.add('deploy');
 
   // Special case: a plain `docker build` is a deploy attempt — it is the very
   // command the compose guards exist to intercept, and the shared classifier
@@ -130,8 +167,142 @@ export function matchGuards(command, guards) {
       g.kind === 'action' &&
       Array.isArray(g.triggers) &&
       g.triggers.some((t) => triggers.has(t)) &&
-      patternMatches(command, g.applies_pattern)
+      read((text) => patternMatches(text, g.applies_pattern))
   );
+}
+
+/**
+ * Where the shell is once this `cd` has run, or null when this reader cannot follow it there: a
+ * folder only the shell knows, `cd -`, a bare name (where that leads is up to $CDPATH).
+ *
+ * @param {Array<{ text: string, dynamic: boolean }>} words the `cd` and what it was given
+ * @param {string|null} dir where it starts
+ * @returns {string|null}
+ */
+function folderAfter(words, dir) {
+  if (dir === null) return null;
+  const [, to, ...more] = words;
+  if (!to || more.length || to.dynamic) return null;
+  if (!path.isAbsolute(to.text) && !/^(?:\.\.?|~)(?:[\\/]|$)/.test(to.text)) return null;
+  return path.resolve(dir, to.text.replace(/^~(?=[\\/]|$)/, os.homedir()));
+}
+
+/*
+ * What may stand on the line of a push that goes out on somebody's word.
+ *
+ * One go-ahead is one version, out of one folder, to one remote, and the folder and the remote are
+ * read off the line. That reading holds only while nothing else on the line moves the shell or
+ * changes what a remote's name stands for, and the list of what can do either has no end: a `cd`
+ * behind `if … then`, `X=1 cd`, `export GIT_DIR`, `git remote set-url`, a function called `git`.
+ * So it is the other list that is kept. These are the commands that stood on the lines of the
+ * version pushes on the machine this was written from, and what they have in common is that they
+ * look, wait, merge the pull request, or are the tag itself. Anything else on the line, in front of
+ * the push or after it, and the answer is to ask, which is what happened to every such line before
+ * there was a go-ahead to read.
+ *
+ * It holds a line to what the line says. It is not a wall: a script the line runs, or a file one
+ * of these tools is told to write through an option of its own, is not looked into, and never was.
+ */
+const LOOKS_OR_WAITS = /^(?:\[|test|echo|head|tail|grep|wc|tr|sleep)$/;
+const GIT_LOOKS_OR_TAGS = /^(?:tag|fetch|status|log|show|diff|describe|rev-parse|rev-list|merge-base|cat-file|ls-remote|switch)$/;
+const GH_LOOKS_OR_MERGES = /^(?:pr (?:view|checks|merge)|run (?:list|view|watch))$/;
+const SETS = /^([A-Za-z_][A-Za-z0-9_]*)=/;
+/**
+ * Variables the shell and git read for themselves: which `git` runs (PATH), which settings it reads
+ * (HOME, XDG_), which repository and which ssh it uses (GIT_), as whom (SSH_), what is loaded into
+ * it (LD_, DYLD_), and where `cd` looks (CDPATH).
+ */
+const READ_BY_THE_SHELL_OR_GIT = /^(?:GIT_|SSH_|XDG_|LD_|DYLD_)|^(?:PATH|HOME|CDPATH)$/;
+/** A redirect that writes nowhere: to another descriptor, or to /dev/null. */
+const WRITES_NOWHERE = /^(?:\d?>&\d|(?:\d|&)?>>?\/dev\/null)$/;
+const WRITES_TO_THE_NEXT_WORD = /^(?:\d|&)?>>?$/;
+
+/**
+ * Whether a command leaves the shell where it is and the remotes as they are. What runs inside it
+ * (`$(…)`) is held to the same list.
+ *
+ * @param {{ words: Array<{ text: string, dynamic: boolean }>, inner: string[] }} c one command
+ */
+function changesNothing(c) {
+  for (const text of c.inner) {
+    const run = shell.shellCommands(text);
+    if (!run.plain || !run.commands.every((k) => changesNothing(k))) return false;
+  }
+  const { words } = c;
+  for (const [i, w] of words.entries()) {
+    if (!w.text.includes('>') || WRITES_NOWHERE.test(w.text)) continue;
+    if (!(WRITES_TO_THE_NEXT_WORD.test(w.text) && words[i + 1]?.text === '/dev/null')) return false;
+  }
+  const [first, second, third] = words;
+  if (SETS.test(first.text)) {
+    // Only when assignments are all there is: `X=1 cd elsewhere` moves the shell all the same.
+    return words.every((w) => {
+      const name = w.text.match(SETS)?.[1];
+      return Boolean(name) && !READ_BY_THE_SHELL_OR_GIT.test(name);
+    });
+  }
+  // Out on the line itself a `cd` is followed by whoever reads the line (`folderAfter`). In here it
+  // moves a shell of its own.
+  if (first.text === 'cd') return true;
+  // A word only the shell can work out still has its `$` in it, so it is none of these names.
+  if (first.text === 'git') return GIT_LOOKS_OR_TAGS.test(second?.text ?? '');
+  if (first.text === 'gh') return GH_LOOKS_OR_MERGES.test(`${second?.text} ${third?.text}`);
+  return LOOKS_OR_WAITS.test(first.text);
+}
+
+/**
+ * What a line releases, when that is all the guard has against it: each version tag, the remote it
+ * goes to and the folder it goes out of. null when it is not: a push that cannot be read here, a
+ * folder that cannot be followed, or anything else on the line that is not known to look, wait or
+ * tag (see `changesNothing`).
+ *
+ * @param {string} command
+ * @param {object} guard
+ * @param {string} [cwd] where the line starts
+ * @returns {Array<{ tag: string, remote: string, dir: string }>|null}
+ */
+function versionsReleased(command, guard, cwd) {
+  if (!shell?.pushedWords || !typed) return null;
+  const { line, plain, commands } = shell.shellCommands(command);
+  // A here-document, a quote that never closes: what looks like a push may be text on its way to a file.
+  if (!plain) return null;
+  const about = typeof guard.applies_pattern === 'string' && guard.applies_pattern.trim() ? guard.applies_pattern : null;
+  const sent = [];
+  // Read the way a `cd` is read, or one folder would have two spellings: as the session gave it,
+  // and as it comes out once the line has gone there itself.
+  let dir = typeof cwd === 'string' && cwd ? path.resolve(cwd) : null;
+  let rest = '';
+  let from = 0;
+  for (const c of commands) {
+    const given = shell.pushedWords(c);
+    if (!given) {
+      // The words typed were for a version. Anything else that goes out on the line is not it.
+      if (detectCommandTrigger(line.slice(c.start, c.end)) === 'deploy') return null;
+      if (!changesNothing(c)) return null;
+      if (c.words[0].text === 'cd') dir = folderAfter(c.words, dir);
+      continue;
+    }
+    // Anything else in front of `git push` (`sudo`, a variable) may decide what is pushed, or as whom.
+    const before = c.words.slice(0, -(given.length + 2)).map((w) => w.text).join(' ');
+    const push = /^(?:time|g?timeout \d+[smh]?)?$/.test(before) ? typed.versionsPushed(given) : null;
+    if (!push) return null;
+    // What is left of a push without its version tags is everything else a rule can be about: the
+    // remote, a branch, a flag. "Release" answers the question about the version and no other one.
+    let bare = '';
+    let at = c.start;
+    for (const w of push.words) {
+      bare += line.slice(at, w.start);
+      at = w.end;
+    }
+    bare += line.slice(at, c.end);
+    if (about ? patternMatches(bare, about) : !push.tags.length) return null;
+    if (push.tags.length && dir === null) return null;
+    for (const tag of push.tags) sent.push({ tag, remote: push.remote, dir });
+    rest += line.slice(from, c.start);
+    from = c.end;
+  }
+  rest += line.slice(from);
+  return sent.length && !/\bpush\b/.test(rest) && !matchGuards(rest, [guard]).length ? sent : null;
 }
 
 // --- Decision core: read gate, compliance gate, ask-first, stop-and-ask limit ---
@@ -339,7 +510,8 @@ function issueAsk(stateDir, sid, guard, kindLabel) {
         // `--session ${sid}` is not optional decoration: without it the CLI falls back to a
         // single global pointer that the most recent SessionStart owns, so with two Claude
         // sessions open the approval lands on the wrong one and a genuine "go" is refused.
-        + `node ~/.ownmind/hooks/lib/approve-action.js --verbal ${guard.id} --session ${sid} — then retry the command. `
+        + `node ~/.ownmind/hooks/lib/approve-action.js --verbal ${guard.id} --session ${sid} — as a command of its own, `
+        + 'and then retry the blocked one; with both on one line the whole line is blocked again. '
         + 'Do NOT run that command otherwise, and do not state or imply the user approved unless they actually did.',
       userLine: safeT(
         'gate.ask.verbal',
@@ -375,7 +547,8 @@ function issueAsk(stateDir, sid, guard, kindLabel) {
       + 'Ask the user for the 6-digit approval code shown on their screen, then run: '
       // Same reason as the verbal branch above: the session has to be named, or a second
       // open session silently owns the pointer this CLI would otherwise resolve through.
-      + `node ~/.ownmind/hooks/lib/approve-action.js ${guard.id} <code> --session ${sid} — and retry the command.`,
+      + `node ~/.ownmind/hooks/lib/approve-action.js ${guard.id} <code> --session ${sid} — as a command of its own, `
+      + 'and then retry the blocked one; with both on one line the whole line is blocked again.',
     userLine: (kindLabel === 'limit'
       ? safeT(
         'gate.ask.code.limit',
@@ -489,7 +662,25 @@ function consumeApproval(stateDir, sessionId, guardId) {
   return true;
 }
 
-export function evaluateGate({ command, guards, stateDir, sessionId }) {
+/**
+ * Where this process is, or undefined once that folder has been deleted. process.cwd() throws
+ * there, and whatever is thrown out of the gate lets the command run.
+ */
+const whereThisRuns = () => { try { return process.cwd(); } catch { return undefined; } };
+
+/**
+ * @param {object} opts
+ * @param {string} opts.command
+ * @param {Array<object>} opts.guards
+ * @param {string} opts.stateDir
+ * @param {string} opts.sessionId
+ * @param {string} [opts.transcriptPath] the conversation the command comes from. Left out for a
+ *   helper agent, whose conversation holds nothing a person typed.
+ * @param {string} [opts.cwd] the folder the command starts in. Without one no folder can be put
+ *   on record, so a release is asked about.
+ * @param {number} [opts.now]
+ */
+export function evaluateGate({ command, guards, stateDir, sessionId, transcriptPath, cwd = whereThisRuns(), now }) {
   // Path-traversal hardening: never let an untrusted sessionId steer state paths.
   const sid = typeof sessionId === 'string' && SAFE_SESSION_ID.test(sessionId)
     ? sessionId
@@ -503,6 +694,8 @@ export function evaluateGate({ command, guards, stateDir, sessionId }) {
   // consumed; the guard's title once one is, because the user has to be told WHICH thing the
   // assistant says they agreed to.
   let verbalApprovalTitle = null;
+  // Set instead when the owner's own message in the conversation was the go-ahead.
+  let typedApproval = null;
   /**
    * Approval records that were found and not honoured, by guard.
    *
@@ -662,7 +855,18 @@ export function evaluateGate({ command, guards, stateDir, sessionId }) {
       // covers an owner who switches a guard to code mode while a verbal ask is in flight.
       const wantMode = guard.ask_mode === 'verbal' ? 'verbal' : 'code';
       const modeMismatch = Boolean(approval && !approval.problem && approval.rec.mode !== wantMode);
-      if (!approval || approval.problem || modeMismatch) {
+      // Whatever is thrown out of this function lets the command run, so the reader of the line
+      // may not throw that far: one that falls over has not read a yes, and the question is asked.
+      let sent = null;
+      let said = null;
+      try {
+        sent = wantMode === 'verbal' ? versionsReleased(command, guard, cwd) : null;
+        said = sent && typed.typedRelease({ sent, transcriptPath, stateDir, now });
+      } catch { said = null; }
+      if (said) {
+        const unique = (list) => [...new Set(list)].join(', ');
+        typedApproval = { ...said, tags: unique(sent.map((s) => s.tag)), remotes: unique(sent.map((s) => s.remote)) };
+      } else if (!approval || approval.problem || modeMismatch) {
         const ask = issueAsk(stateDir, sid, guard, 'ask');
         const logEntry = { sessionId: sid, guardId: guard.id, command, kind: 'ask', action: 'block' };
         if (ask.code_issued) logEntry.code_issued = true;
@@ -677,10 +881,13 @@ export function evaluateGate({ command, guards, stateDir, sessionId }) {
           ...(extra && { userLine: `${ask.userLine}\n${extra}` }),
           ...(globalDegraded && { degraded: 'no-receipts' }),
         };
+      } else if (approval.rec.approval_mode === 'verbal') {
+        // The go-ahead was verbal: mark it so the eventual allow log records the honesty boundary.
+        verbalApprovalTitle = guard.title || '';
+        typed?.closeTypedRelease({ transcriptPath, stateDir, now });
       }
-      // The go-ahead was verbal: mark it so the eventual allow log records the honesty boundary.
-      if (approval.rec.approval_mode === 'verbal') verbalApprovalTitle = guard.title || '';
-      // Defer consumption until all guards pass (ask approvals also deferred)
+      // Defer consumption until all guards pass (ask approvals also deferred). An approval that
+      // was not needed, because the owner had typed theirs, goes too: it must not serve the next one.
       approvalsToConsume.push(guard.id);
       consumedGuards.push(guard.id);
     }
@@ -698,6 +905,7 @@ export function evaluateGate({ command, guards, stateDir, sessionId }) {
   const logEntry = { sessionId: sid, command, action: 'allow' };
   if (consumedGuards.length > 0) logEntry.guardIds = consumedGuards;
   if (globalDegraded) logEntry.degraded = 'no-receipts';
+  if (typedApproval) Object.assign(logEntry, { approval_mode: 'typed', message: typedApproval.message, said: typedApproval.words });
   if (verbalApprovalTitle !== null) logEntry.approval_mode = 'verbal';
   log(stateDir, logEntry);
 
@@ -716,6 +924,16 @@ export function evaluateGate({ command, guards, stateDir, sessionId }) {
         `[OwnMind] 🟡 The AI said you agreed to 「${verbalApprovalTitle}」, so OwnMind allowed it this once.\n`
         + '  If you did say so, ignore this; if you did not, stop it now.',
         { title: verbalApprovalTitle },
+      )
+      : '',
+    // Nobody was asked, so the person is told what went out, where to, and on which words of
+    // theirs. Yellow, like the spoken go-ahead above: it is there to be looked at.
+    typedApproval
+      ? safeT(
+        'gate.allow.typed',
+        `[OwnMind] 🟡 You said 「${typedApproval.words}」, so OwnMind let the AI push ${typedApproval.tags} to ${typedApproval.remotes} without asking you again.\n`
+        + '  If that is not the release you meant, stop it now.',
+        { words: typedApproval.words, tag: typedApproval.tags, remote: typedApproval.remotes },
       )
       : '',
     // An approval was found and not used, on a guard that was never going to block anyway.

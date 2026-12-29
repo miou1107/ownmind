@@ -52,14 +52,15 @@ export function projectNameOf(git) {
  * @param {string} [opts.cwd]
  * @param {string} [opts.base]        --base override
  * @param {string} [opts.milestone]
+ * @param {string} [opts.command]     the line about to run; absent when the check is run by hand
  * @param {Function} [opts.git]       injected git
  * @param {Function} [opts.fetchJson] injected network (url, apiKey) → { status, body }
  */
 export async function runReleaseCheck({
-  apiKey = '', apiUrl = '', cwd = process.cwd(), base, milestone,
+  apiKey = '', apiUrl = '', cwd = process.cwd(), base, milestone, command,
   git = defaultGit(cwd), fetchJson = getJson,
 } = {}) {
-  const facts = gitFacts(git, { base });
+  const facts = gitFacts(git, { base, command });
   const project = projectNameOf(git);
 
   let server = null;

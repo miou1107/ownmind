@@ -1038,8 +1038,8 @@
    "tokens": "0"
   },
   {
-   "project_key": "fontrip-agentic-process-automation",
-   "project": "fontrip-agentic-process-automation",
+   "project_key": "example-agentic-process-automation",
+   "project": "example-agentic-process-automation",
    "user_id": 6,
    "name": "member-6",
    "sessions": 5,

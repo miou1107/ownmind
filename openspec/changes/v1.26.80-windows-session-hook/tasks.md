@@ -16,7 +16,7 @@ Legend: `[ ]` pending · `[x]` done
       LAPTOP-MEMBER6  (member-6)          win32        0
       LAPTOP-MEMBER5  (member-4)           win32        0
       LAPTOP-MEMBER1  (member-1)         win32        0
-      Fontrip-member-2                   win32        0
+      Member-2-PC                        win32        0
       TANK / DESKTOP-MEMBER7           win32        0
       ```
 

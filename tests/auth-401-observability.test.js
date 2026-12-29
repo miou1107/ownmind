@@ -62,12 +62,12 @@ describe('v1.17.68 — auth.js maskApiKey() pure function', () => {
 
   it('UUID v4 format → "first4...last4 (len=N)"', async () => {
     const { maskApiKey } = await import('../src/middleware/auth.js');
-    const uuid = 'eb801d3f-03a3-4592-aee7-a54eb86fe0dc';
+    const uuid = '0a1b2c3d-4e5f-4a6b-8c7d-9e8f7a6b5c4d';
     const out = maskApiKey(uuid);
-    assert.match(out, /^eb80/, 'mask should start with the first 4 chars');
-    assert.match(out, /e0dc/, 'mask should contain the last 4 chars');
+    assert.match(out, /^0a1b/, 'mask should start with the first 4 chars');
+    assert.match(out, /5c4d/, 'mask should contain the last 4 chars');
     assert.match(out, /len=36/, 'mask should include the length');
-    assert.ok(!out.includes('1d3f-03a3-4592-aee7-a54eb86f'),
+    assert.ok(!out.includes('2c3d-4e5f-4a6b-8c7d-9e8f7a6b'),
       'mask must not contain the middle of the key (prevents PII / key leak)');
   });
 });

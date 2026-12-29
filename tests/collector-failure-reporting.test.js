@@ -143,15 +143,15 @@ describe('redactHome', () => {
   it('handles a Windows home in either slash direction', () => {
     // The path in a Node error and the path in USERPROFILE do not always agree about
     // separators, and matching only one of them leaks the other.
-    assert.equal(redactHome('C:\\Users\\Amy\\.codex\\x', 'C:\\Users\\Amy'), '~\\.codex\\x');
-    assert.equal(redactHome('C:/Users/Amy/.codex/x', 'C:\\Users\\Amy'), '~/.codex/x');
+    assert.equal(redactHome('C:\\Users\\User1\\.codex\\x', 'C:\\Users\\User1'), '~\\.codex\\x');
+    assert.equal(redactHome('C:/Users/User1/.codex/x', 'C:\\Users\\User1'), '~/.codex/x');
   });
 
   it('matches regardless of case, because Windows paths do', () => {
     // Review finding. USERPROFILE and the path quoted in a Node error do not always agree
     // about case — a drive letter alone can differ — and a case-sensitive match would send
     // the account name through unredacted on the platform where it is most likely to differ.
-    assert.equal(redactHome("open 'c:\\users\\Amy\\.codex\\x'", 'C:\\Users\\Amy'),
+    assert.equal(redactHome("open 'c:\\users\\User1\\.codex\\x'", 'C:\\Users\\User1'),
       "open '~\\.codex\\x'");
     assert.equal(redactHome('/Users/Alice/p', '/users/alice'), '~/p');
   });

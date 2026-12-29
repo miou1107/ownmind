@@ -5,7 +5,7 @@
 // impossible drops the card with `retry_at`, which defers it; an `auto` card deferred too many
 // times stops being taken by scheduled runs and waits for its owner.
 //
-// See openspec/changes/v1.33.22-a-card-that-waits-for-its-time/spec.md. What only SQL decides
+// See openspec/changes/v1.33.24-a-card-that-waits-for-its-time/spec.md. What only SQL decides
 // (the cap on the count before this deferral, the markers, the order) is proved against a real
 // Postgres in tests/task-not-before-real-db.test.js; the fake query here proves the routes.
 
@@ -137,12 +137,12 @@ describe('normalizeTaskReschedule — the new time, or none (PR #243 review)', (
 describe('the notes a deferral appends to the card', () => {
   const at = new Date('2026-12-18T03:00:00Z');
   it('names who, until when and why', () => {
-    assert.equal(deferNote({ name: 'Eric', reason: 'IG run not in yet', at, until: '2026-12-19T03:00:00.000Z' }),
-      '\n\n[deferred 2026-12-18T03:00:00.000Z by Eric until 2026-12-19T03:00:00.000Z] IG run not in yet');
+    assert.equal(deferNote({ name: 'member-6', reason: 'IG run not in yet', at, until: '2026-12-19T03:00:00.000Z' }),
+      '\n\n[deferred 2026-12-18T03:00:00.000Z by member-6 until 2026-12-19T03:00:00.000Z] IG run not in yet');
   });
   it('the cap says it waits for its owner and no scheduled run takes it', () => {
-    const n = deferLimitNote({ name: 'Eric', reason: 'still late', at });
-    assert.match(n, /^\n\n\[deferred 2026-12-18T03:00:00\.000Z by Eric\] still late — /);
+    const n = deferLimitNote({ name: 'member-6', reason: 'still late', at });
+    assert.match(n, /^\n\n\[deferred 2026-12-18T03:00:00\.000Z by member-6\] still late — /);
     assert.match(n, new RegExp(`deferred ${MAX_DEFERS} times already`));
     assert.match(n, /owner decides/);
   });
@@ -151,7 +151,7 @@ describe('the notes a deferral appends to the card', () => {
 // ── the router ──────────────────────────────────────────────────────────────────────────
 
 function authAs(user) { return (req, res, next) => { req.user = user; next(); }; }
-const ERIC = { id: 2, name: 'Eric', role: 'user' };
+const MEMBER6 = { id: 2, name: 'member-6', role: 'user' };
 
 function scriptedQuery(answers) {
   const calls = [];
@@ -165,7 +165,7 @@ function scriptedQuery(answers) {
   return fn;
 }
 
-function buildApp(query, user = ERIC) {
+function buildApp(query, user = MEMBER6) {
   const app = express();
   app.use(express.json());
   app.use('/api/tasks', createTasksRouter({ query, auth: authAs(user), logger: { error() {} } }));
@@ -174,7 +174,7 @@ function buildApp(query, user = ERIC) {
 
 function request(app, method, path, body) {
   return new Promise((resolve, reject) => {
-    const server = app.listen(0, () => {
+    const server = app.listen(0, '127.0.0.1', () => {
       const port = server.address().port;
       const payload = body === undefined ? null : JSON.stringify(body);
       const req = http.request({ host: '127.0.0.1', port, method, path,
@@ -266,12 +266,34 @@ describe('PUT /api/tasks/:id/claim with scheduled_run — a run takes only a fre
     assert.doesNotMatch(text, /status = 'claimed' AND claimed_by/);
   });
 
+  it('only a card this account opened: the body of a card is the run\'s whole brief', async () => {
+    // Nobody is watching a scheduled run, so what it is told to do has to come from the person
+    // whose account and machine it uses.
+    const mine = scriptedQuery([[{ id: 12, status: 'claimed', auto: true }]]);
+    await request(buildApp(mine), 'PUT', '/api/tasks/12/claim', { scheduled_run: true });
+    assert.match(mine.calls[0].text, /AND auto = TRUE AND user_id = \$2/);
+
+    const theirs = scriptedQuery([[], [{ ...OPEN, user_id: 1, not_before: null, too_early: false }]]);
+    const r = await request(buildApp(theirs), 'PUT', '/api/tasks/12/claim', { scheduled_run: true });
+    assert.equal(r.status, 409);
+    assert.equal(r.body.error, 'Card #12 was opened by someone else; a scheduled run takes only cards its own account opened (ownmind_task_list with mine=true lists them)');
+    assert.equal(r.body.own, false);
+  });
+
+  it('someone else\'s card is refused as theirs before its time is looked at, so the run does not come back for it', async () => {
+    const q = scriptedQuery([[], [{ ...OPEN, user_id: 1, not_before: FUTURE_ISO, too_early: true }]]);
+    const r = await request(buildApp(q), 'PUT', '/api/tasks/12/claim', { scheduled_run: true });
+    assert.match(r.body.error, /was opened by someone else/);
+    assert.equal(r.body.not_before, undefined);
+  });
+
   it('without it, a person in a conversation still moves their own claim here, as before', async () => {
     for (const scheduled_run of [undefined, false, 'true']) {
       const q = scriptedQuery([[{ id: 12, status: 'claimed' }]]);
       await request(buildApp(q), 'PUT', '/api/tasks/12/claim', { scheduled_run });
       assert.match(q.calls[0].text, /OR \(status = 'claimed' AND claimed_by = \$2\)/, String(scheduled_run));
       assert.doesNotMatch(q.calls[0].text, /auto = TRUE/, String(scheduled_run));
+      assert.doesNotMatch(q.calls[0].text, /AND user_id = \$2\)/, 'a person takes anyone\'s card, as before');
     }
   });
 
@@ -280,6 +302,7 @@ describe('PUT /api/tasks/:id/claim with scheduled_run — a run takes only a fre
       { ...OPEN, auto: false, not_before: null, defer_count: MAX_DEFERS, too_early: false, needs_owner: true },
       { ...OPEN, auto: false, not_before: FUTURE_ISO, too_early: true },
       { ...OPEN, auto: false, not_before: null, too_early: false },
+      { ...OPEN, auto: false, user_id: 1, not_before: null, too_early: false },
     ]) {
       const q = scriptedQuery([[], [card]]);
       const r = await request(buildApp(q), 'PUT', '/api/tasks/12/claim', { scheduled_run: true });
@@ -289,10 +312,10 @@ describe('PUT /api/tasks/:id/claim with scheduled_run — a run takes only a fre
   });
 
   it('a card held already is refused naming the holder (two runs under one account: the real-database test)', async () => {
-    const q = scriptedQuery([[], [{ ...OPEN, status: 'claimed', claimed_by: 2, holder_name: 'Eric', claimed_at: '2026-12-23T01:00:00.000Z' }]]);
+    const q = scriptedQuery([[], [{ ...OPEN, status: 'claimed', claimed_by: 2, holder_name: 'member-6', claimed_at: '2026-12-23T01:00:00.000Z' }]]);
     const r = await request(buildApp(q), 'PUT', '/api/tasks/12/claim', { scheduled_run: true });
     assert.equal(r.status, 409);
-    assert.equal(r.body.error, 'Task already claimed by Eric since 2026-12-23T01:00:00.000Z');
+    assert.equal(r.body.error, 'Task already claimed by member-6 since 2026-12-23T01:00:00.000Z');
   });
 
   it('an auto card whose time has not come is refused naming the time, as without it', async () => {
@@ -325,7 +348,7 @@ describe('PUT /api/tasks/:id/reschedule — the person who opened the card chang
     assert.match(text, /RETURNING[^;]*not_before[^;]*too_early[^;]*needs_owner/);
     assert.deepEqual(values.slice(0, 3), ['12', 2, FUTURE_ISO]);
     assert.ok(values[3].startsWith('\n\n[time changed '), values[3]);
-    assert.ok(values[3].endsWith(` by Eric] waits until ${FUTURE_ISO}`), values[3]);
+    assert.ok(values[3].endsWith(` by member-6] waits until ${FUTURE_ISO}`), values[3]);
   });
 
   it('a card not marked auto starts its count over; an auto card keeps it, so a run cannot reset the cap', async () => {
@@ -343,7 +366,7 @@ describe('PUT /api/tasks/:id/reschedule — the person who opened the card chang
     const r = await request(buildApp(q), 'PUT', '/api/tasks/12/reschedule', { not_before: null });
     assert.equal(r.status, 200);
     assert.equal(q.calls[0].values[2], null);
-    assert.ok(q.calls[0].values[3].endsWith(' by Eric] no longer waits; anyone can take it now'), q.calls[0].values[3]);
+    assert.ok(q.calls[0].values[3].endsWith(' by member-6] no longer waits; anyone can take it now'), q.calls[0].values[3]);
   });
 
   it('anyone else who can see the card is refused: the UPDATE names the owner, and the answer says who may', async () => {
@@ -419,7 +442,7 @@ describe('PUT /api/tasks/:id/drop with retry_at — defer', () => {
     assert.match(text, /WHERE id = \$1 AND status = 'claimed' AND claimed_by = \$2/);
     assert.match(text, /claimed_by = NULL, claimed_tool = NULL, claimed_session = NULL, claimed_at = NULL/);
     assert.deepEqual(values.slice(0, 3), ['12', 2, FUTURE_ISO]);
-    assert.match(values[3], new RegExp(`by Eric until ${FUTURE_ISO.replace(/\./g, '\\.')}\\] IG run not in yet$`));
+    assert.match(values[3], new RegExp(`by member-6 until ${FUTURE_ISO.replace(/\./g, '\\.')}\\] IG run not in yet$`));
     assert.match(text, /RETURNING[^;]*needs_owner/);
   });
 
@@ -535,6 +558,7 @@ describe('the MCP side', () => {
     const def = tool('ownmind_task_claim');
     assert.match(def, /scheduled_run: \{ type: "boolean"/);
     assert.match(def, /a scheduled run passes scheduled_run: true/i);
+    assert.match(def, /this person opened/);
     const handler = src.slice(src.indexOf('case "ownmind_task_claim"'), src.indexOf('case "ownmind_task_done"'));
     // "true" as text counts too: read as false, a run would fall back to a conversation's claim.
     assert.match(handler, /const scheduledRun = args\.scheduled_run === true \|\| args\.scheduled_run === 'true';/);
@@ -590,7 +614,7 @@ describe('taskRescheduleNotice — what the person is told, and what is left for
 // ── session start and the console ───────────────────────────────────────────────────────
 
 describe('the session-start Task cards block', () => {
-  const base = { server_version: '1.33.22', profile: null, iron_rules_digest: null, principles: [] };
+  const base = { server_version: '1.33.24', profile: null, iron_rules_digest: null, principles: [] };
 
   it('fetchProjectTasks keeps the markers, only when they apply', async () => {
     const rows = [
@@ -674,6 +698,16 @@ describe('docs/task-runner.md — a card that waits for its time', () => {
     assert.match(routine, /If the answer's `auto` is false/);
     const promise = doc.slice(doc.indexOf('## What OwnMind guarantees')).replace(/\s+/g, ' ');
     assert.match(promise, /scheduled_run: true/);
+  });
+
+  it('the daily routine lists its own account\'s cards, so it is not refused at someone else\'s and stops there', () => {
+    const doc = read('docs/task-runner.md');
+    const routine = doc.slice(doc.indexOf('## The routine'), doc.indexOf('## A card that waits for its time')).replace(/\s+/g, ' ');
+    assert.match(routine, /Call ownmind_task_list with `mine: true` and `project: "<project>"`\. Pick the oldest open card of that project whose `auto` is true/);
+    const section = doc.slice(doc.indexOf('## A card that waits for its time'), doc.indexOf('## What the person does')).replace(/\s+/g, ' ');
+    assert.match(section, /because someone else opened it/);
+    const promise = doc.slice(doc.indexOf('## What OwnMind guarantees')).replace(/\s+/g, ' ');
+    assert.match(promise, /only cards its own account opened/);
   });
 
   it('a run that fires a little early schedules itself again rather than stopping', () => {

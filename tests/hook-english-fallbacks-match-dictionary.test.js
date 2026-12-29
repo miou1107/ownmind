@@ -35,14 +35,15 @@ const en = JSON.parse(fs.readFileSync(path.join(repoRoot, 'hooks', 'locales', 'e
  * notices, and would go quiet the moment a copy was reworded rather than failing.
  */
 const HARD_CODED = {
-  'hooks/ownmind-iron-rule-check.js': ['gate.failopen', 'gate.degraded'],
+  'hooks/ownmind-iron-rule-check.js': ['gate.failopen', 'gate.degraded', 'public.broken'],
   // Every notice this file hard-codes, not a subset. `gate.ask.code.action` and
   // `gate.ask.code.limit` were missing from this list since it was written — the same class
   // of gap the file exists to close, in the file that closes it.
   'hooks/lib/action-gate.js': [
     'gate.ask.verbal', 'gate.read.blocked', 'gate.check.blocked',
     'gate.ask.code.action', 'gate.ask.code.limit',
-    'gate.allow.verbal', 'gate.ask.forged', 'gate.ask.unverifiable', 'gate.ask.notRecorded',
+    'gate.allow.verbal', 'gate.allow.typed',
+    'gate.ask.forged', 'gate.ask.unverifiable', 'gate.ask.notRecorded',
   ],
   // v1.30.11: this file used to carry the whole family. The judging half moved to
   // verdict-collect.js with the judge itself, and what is left here is only the reasons a

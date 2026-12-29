@@ -242,9 +242,16 @@ export function detectCommandTrigger(command) {
   // the `D` and the `A` of OWNMIND_API_KEY — the prefixed form every real env var uses, and
   // the one this rule is about, was the one shape that regex could not see. Guard on a
   // non-letter instead, which still refuses `therapy_keys` and friends.
-  if (/(^|[^A-Za-z])API[_-]?KEYS?\b/i.test(acting)) return 'install';
-  if (/\bcredentials?\b/i.test(acting)) return 'install';
-  return null;
+  //
+  // 2026-12-25 — these two words used to be the whole rule, and naming a key is not changing
+  // one. The rule they are here for speaks after a key has been changed ("go and read the
+  // config file"), and it was being put in front of requests that send a key, tests run with
+  // the key taken away, and scripts that read one. So the words are now only the condition,
+  // which also means nothing becomes an install that was not one before: a part of the
+  // command has to store or change a credential as well.
+  if (!/(^|[^A-Za-z])API[_-]?KEYS?\b/i.test(acting) && !/\bcredentials?\b/i.test(acting)) return null;
+  const parts = commandSegments(command).filter((s) => !SEARCH_SEGMENT.test(s));
+  return parts.some((s, i) => storesCredential(s, parts[i + 1])) ? 'install' : null;
 }
 
 /**
@@ -283,6 +290,109 @@ const RUNS_INSTALL_SCRIPT = new RegExp(
 const NAMES_INSTALL_SCRIPT = /(^|[\s/\\])[\w.~-]*(install|setup|bootstrap|update)\.(sh|ps1|bat|cmd)\b/i;
 /** `curl … | bash`, `bash <(curl …)`, `iwr … | iex` */
 const PIPED_INTO_SHELL = /\|\s*(?:sudo\s+)?(?:(?:ba|z|da)?sh|iex|Invoke-Expression)\b|\b(?:ba|z)?sh\s+<\(/i;
+
+/**
+ * A key being given a value: `X_API_KEY=abc`, `"api_key": "abc"`, `api_key: abc`. Not an empty
+ * one, and not `${X_API_KEY:+set}`, which only asks whether there is one.
+ */
+const KEY_VALUE = /(?:^|[^A-Za-z])API[_-]?KEYS?["']?\s*(?:=\s*["']?|:\s*["']|:\s+)[^\s"']/i;
+
+/**
+ * A file that holds a credential, going by its name: `credentials` as tools spell it
+ * (`.git-credentials`, `credentials.json`), a dotenv file, or a file named as a key or a token
+ * (`api.key`, `.service_token`). A source file is none of these: `credentials.js` is code.
+ */
+const SECRET_FILE = '(?:[^\\s"\'<>|;&()]*[/\\\\])?(?:[\\w.-]*credentials?(?:\\.(?:json|ya?ml|toml|ini|txt|db))?'
+  + '|\\.env(?:\\.[\\w-]+)*|[\\w-]+(?:\\.[\\w-]+)*\\.env|[\\w.-]*[._-](?:key|token))(?:\\.(?:bak|old|new|tmp))?';
+const IS_SECRET_FILE = new RegExp(`^${SECRET_FILE}$`, 'i');
+/**
+ * `cmd > file` or `cmd >> file` into one. Read inside quotes too: `ssh host 'cat > ~/.app/api.key'`.
+ * The space in front is what tells a redirection from the end of a tag (`<li>.env is …`) and
+ * from the quote mark that opens a line of Markdown.
+ */
+const INTO_SECRET_FILE = new RegExp(`\\s>>?\\s*["']?${SECRET_FILE}["']?(?=$|[\\s;&|)])`, 'i');
+/**
+ * `curl -o file` or `wget -O file` keeping what it fetched as one. Only the option that names the
+ * file is read: a download that is printed (`-O -`) or kept under another name stores nothing,
+ * whatever the address it came from is called. Case is ignored, so `-O`, wget's spelling of the
+ * option, is read as well.
+ */
+const DOWNLOADED_INTO_SECRET_FILE = new RegExp(
+  `^\\s*(?:sudo\\s+)?(?:curl|wget)\\b.*\\s(?:-o|--output|--output-document)(?:=|\\s+)["']?${SECRET_FILE}["']?(?=$|[\\s;&|)])`,
+  'i',
+);
+/** `> file`, other than the null device or another descriptor. For text with its quotes emptied. */
+const INTO_A_FILE = /(?:^|[^-=&<>|\d])>>?\s*(?!&|\/dev\/null\b)\S/;
+const QUOTED = /"(?:[^"\\]|\\.)*"|'[^']*'/g;
+const PRINTS = /^\s*(?:sudo\s+)?(?:echo|printf)\b/;
+const TEE = /^\s*(?:sudo\s+)?tee\b/;
+const EDITS_IN_PLACE = /^\s*(?:sudo\s+)?(?:sed\s+(?:-\S+\s+)*?(?:-[A-Za-z]*i|--in-place)|perl\s+(?:-\S+\s+)*?-\w*i|yq\s+(?:eval\s+)?(?:-\S+\s+)*?(?:-i|--inplace)\b)/;
+const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|py|rb|rs|go|java|kt|swift|cc?|cpp|h|php|sh|ps1|md|html?|css|vue)$/i;
+/** `export X=…`, cmd's `set X=…`, PowerShell's `$env:X = …`. Not the `export const` of a module. */
+const KEPT_BY_THE_SHELL = /^\s*(?:sudo\s+)?(?:export\s+(?!(?:const|let|var|default|function|class|async|type|interface|enum)\b|[{*])|set\s+|\$env:)/i;
+const KEPT_BY_THE_SYSTEM = /^\s*(?:setx|launchctl\s+setenv)\s+\S*API[_-]?KEYS?\s+\S/i;
+/** The commands whose whole job is to store a credential, in the forms that write. */
+const STORE_COMMAND = new RegExp(
+  '^\\s*(?:sudo\\s+)?(?:\\w+=\\S*\\s+)*(?:'
+  + 'node\\s+(?:-\\S+\\s+)*\\S*swap-api-key\\.cjs["\']?\\s+--(?:rotate|set)\\b'
+  + '|security\\s+(?:add|delete)-(?:generic|internet)-password\\b'
+  + '|gh\\s+secret\\s+(?:set|delete|remove)\\b'
+  + '|git\\s+credential(?:-\\S+)?\\s+(?:approve|reject|store|erase)\\b'
+  + '|git\\s+config\\b(?!.*--get)(?:\\s+-\\S+)*\\s+credential\\.\\S+\\s+\\S'
+  // A login a tool keeps in a store of its own, and the keychains of Linux and Windows.
+  + '|(?:docker|podman)\\s+log(?:in|out)\\b'
+  + '|kubectl\\s+config\\s+set-credentials\\b'
+  + '|(?:gcloud|az)\\s[^|;&]*\\sget-credentials\\b'
+  + '|secret-tool\\s+(?:store|clear)\\b'
+  + '|cmdkey\\s+/(?:generic|add|delete)\\b)',
+  'i',
+);
+
+/**
+ * Whether one part of a command stores or changes a credential, as opposed to reading or using
+ * one that is already there.
+ *
+ * Measured 2026-12-25 on one machine: 878 commands in 14 days were classified install. 63 of
+ * them still are: they ran an install script, exported a key or wrote one into a file. The other
+ * 815 only named a key or credentials, most of them in code or text inside a heredoc (a script
+ * that read a key, an import of a `credentials` module), in a test run under `env -u`, in a
+ * command sent over ssh, in a file being read, or in an `unset`. Those 815 are what this function
+ * lets go.
+ *
+ * What counts is narrow and written out: a value the shell or the system keeps (`export`,
+ * `setx`), a key assignment printed into a file, a file that holds credentials being written,
+ * replaced or removed, an edit in place, and the few commands that exist to store one. Not
+ * seen: code that rewrites a config from inside an interpreter, an edit in place inside the
+ * quoted script of `ssh host '…'`, and a file whose name says nothing. More commands that store
+ * one and are not seen are listed in tests/iron-rule-install-trigger.test.js.
+ *
+ * @param {string} part one segment of the command
+ * @param {string} [next] the segment after it, for `… | tee file`
+ * @returns {boolean}
+ */
+function storesCredential(part, next = '') {
+  if (STORE_COMMAND.test(part) || KEPT_BY_THE_SYSTEM.test(part) || INTO_SECRET_FILE.test(part)
+    || DOWNLOADED_INTO_SECRET_FILE.test(part)) return true;
+  const key = KEY_VALUE.test(part);
+  if (key && KEPT_BY_THE_SHELL.test(part)) return true;
+  if (key && PRINTS.test(part) && (INTO_A_FILE.test(part.replace(QUOTED, '""')) || TEE.test(next))) return true;
+  // Followed by an argument: `cp = '~/.aws/credentials'` is a variable in somebody's script.
+  // `install` and `truncate` replace a file as well and are left out: the first word is all there
+  // is to go on, and a line of prose or of SQL starts with those two as readily as a command.
+  const verb = part.match(/^\s*(?:sudo\s+)?(tee|cp|mv|rm|ln|scp|unlink|shred)\s+(?![\s=])/)?.[1];
+  const inPlace = EDITS_IN_PLACE.test(part);
+  if (!verb && !inPlace) return false;
+  // What is left can be a file name: redirections dropped with their targets, quotes off.
+  const words = part.trim().replace(/\s\d*[<>]+&?\s*\S+/g, '').split(/\s+/).map((w) => w.replace(/^["']|["']$/g, ''));
+  const last = words[words.length - 1] || '';
+  if (inPlace && key && !SOURCE_FILE.test(last)) return true;
+  // `cp`, `ln`, `scp` and an edit in place write their last argument. When that is a folder, what
+  // is copied keeps its own name there, so the names in front are the ones read. `tee`, `mv`,
+  // `rm`, `unlink` and `shred` touch every file they name.
+  const copies = verb === 'cp' || verb === 'ln' || verb === 'scp';
+  const judged = verb && !copies ? words.slice(1) : (copies && /[/\\]$/.test(last) ? words.slice(1, -1) : [last]);
+  return judged.some((w) => IS_SECRET_FILE.test(w));
+}
 
 /** Split on `&&`, `||`, `;`, `|` and newlines outside quotes. */
 function commandSegments(command) {

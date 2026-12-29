@@ -1,6 +1,6 @@
 # v1.20：multi-stage build — 前端 client (Vite + React) 編譯產物嵌入 image
 # Stage 1: 前端編譯
-FROM node:20-alpine AS client-builder
+FROM node:24-alpine AS client-builder
 WORKDIR /client
 COPY client/package*.json ./
 RUN npm ci
@@ -12,7 +12,7 @@ COPY shared/ /shared/
 RUN npm run build:no-translate
 
 # Stage 2: server 主 image
-FROM node:20-alpine
+FROM node:24-alpine
 WORKDIR /app
 
 COPY package*.json ./

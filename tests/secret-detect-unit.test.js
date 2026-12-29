@@ -692,3 +692,61 @@ describe('Google Maps Place IDs are public identifiers, not credentials', () => 
     assert.match(r.rule, /^keyword:/);
   });
 });
+
+// ============================================================
+// A release file that pins the commit to deploy (2026-12-23)
+//
+// `OWNMIND_COMMIT=<commit id>` is how a deploy says exactly which commit goes out, so that a tag
+// moved afterwards cannot swap the code. Bare in an env file it is one 40-character token with no
+// word structure, and every release needed a person to wave it past the credential scan.
+//
+// The name is what tells it apart: 40 hex characters alone are also what a key looks like, and
+// that stays caught (see 'hex digest, 40' in secret-detect-word-shape.test.js).
+// ============================================================
+
+describe('a release file that pins a commit is not carrying a credential', () => {
+  const commit = '9f8a7b6c5d4e3f2a1b0c' + '9d8e7f6a5b4c3d2e1f0a';
+  const scan = (line) => detectSecretLike(line, { skip_keyword: true });
+
+  for (const name of ['OWNMIND_COMMIT', 'COMMIT', 'WEB_2_COMMIT', 'GIT_COMMIT', 'APP_COMMIT_SHA', 'GIT_SHA']) {
+    it(`${name}=<commit id> goes through`, () => {
+      const r = scan(`${name}=${commit}`);
+      assert.equal(r.detected, false, `still blocked by ${r.rule}`);
+    });
+  }
+
+  it('the same characters with no name, or a name that does not say commit, are still caught', () => {
+    for (const line of [commit, `=${commit}`, `SESSION=${commit}`, `RELEASE=${commit}`, `COMMITMENT=${commit}`, `PRECOMMIT=${commit}`, `COMMIT_COOKIE=${commit}`]) {
+      assert.equal(scan(line).rule, 'heuristic:long_alnum', line);
+    }
+  });
+
+  it('a name that also says what it unlocks is still caught', () => {
+    for (const name of ['API_KEY_COMMIT', 'TOKEN_COMMIT', 'SECRET_GIT_SHA', 'DB_PASSWORD_COMMIT', 'COMMIT_SIGNING_KEY_COMMIT_SHA']) {
+      assert.equal(scan(`${name}=${commit}`).rule, 'heuristic:long_alnum', name);
+    }
+  });
+
+  // …and it says so wherever those letters are in it, not only where they stand as a word between
+  // two underscores. Read word by word, a name that runs two words together or uses the plural
+  // was excused as a commit: APIKEY_COMMIT went through where API_KEY_COMMIT did not.
+  for (const name of [
+    'APIKEY_COMMIT', 'PRIVATEKEY_COMMIT', 'API_KEYS_COMMIT', 'ACCESSTOKEN_COMMIT', 'SECRETS_COMMIT',
+    'PASSPHRASE_COMMIT', 'DBPWD_COMMIT', 'OAUTH_COMMIT', 'APPCREDENTIALS_COMMIT', 'SESSION_COMMIT',
+    'APP_SESSIONID_GIT_SHA', 'DEPLOY_APIKEY_2_COMMIT_SHA',
+  ]) {
+    it(`${name}=<40 hex> is still caught`, () => {
+      assert.equal(scan(`${name}=${commit}`).rule, 'heuristic:long_alnum');
+    });
+  }
+
+  it('only a commit id is excused, not whatever else is put under that name', () => {
+    for (const value of [`${commit}0`, commit.slice(1), commit.toUpperCase(), `${commit}${commit.slice(0, 24)}`, `${commit}=`, 'kR8dQ2vN7pL4xW9zT6yB' + '3mC5hJ1fG0sA2eD4uI6o']) {
+      assert.equal(scan(`OWNMIND_COMMIT=${value}`).rule, 'heuristic:long_alnum', value);
+    }
+  });
+
+  it('a real key format still wins under that name', () => {
+    assert.equal(scan(`OWNMIND_COMMIT=${'gh' + 'p_'}${commit}`).rule, 'regex:github_pat');
+  });
+});

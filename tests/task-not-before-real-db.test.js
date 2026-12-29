@@ -47,15 +47,15 @@ test('task cards that wait for their time, against a real database', async (t) =
     const { createTasksRouter, tooEarly, needsOwner } = await import('../src/routes/tasks.js');
 
     db.psql(`INSERT INTO users (id, email, name, api_key, role) VALUES
-      (1, 'eric@example.com', 'Eric', 'key-1', 'user'), (2, 'vin@example.com', 'Vin', 'key-2', 'admin');`);
+      (1, 'member-6@example.com', 'member-6', 'key-1', 'user'), (2, 'vin@example.com', 'Vin', 'key-2', 'admin');`);
 
-    const ERIC = { id: 1, name: 'Eric', role: 'user' };
+    const MEMBER6 = { id: 1, name: 'member-6', role: 'user' };
     const VIN = { id: 2, name: 'Vin', role: 'admin' };
-    let actor = ERIC;
+    let actor = MEMBER6;
     const app = express();
     app.use(express.json());
     app.use('/api/tasks', createTasksRouter({ query, auth: (req, _res, next) => { req.user = actor; next(); }, logger: { error() {} } }));
-    server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+    server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
     const port = server.address().port;
     const call = (method, p, body) => new Promise((resolve, reject) => {
       const payload = body === undefined ? null : JSON.stringify(body);
@@ -199,7 +199,7 @@ test('task cards that wait for their time, against a real database', async (t) =
     assert.equal(notTheirs.status, 403);
     assert.equal(notTheirs.body.error, `Only the person who opened card #${B} can change its time`);
     assert.equal(new Date((await row(B)).not_before).getTime(), wrongAt);
-    actor = ERIC;
+    actor = MEMBER6;
     const soon = taipei(3600e3);
     const moved = await call('PUT', `/api/tasks/${B}/reschedule`, { not_before: soon });
     assert.equal(moved.status, 200);
@@ -210,7 +210,7 @@ test('task cards that wait for their time, against a real database', async (t) =
     assert.equal(cleared.status, 200);
     assert.equal(cleared.body.not_before, null);
     assert.equal(cleared.body.too_early, false);
-    assert.equal((await row(B)).body.match(/\[time changed [^\]]* by Eric\]/g).length, 2);
+    assert.equal((await row(B)).body.match(/\[time changed [^\]]* by member-6\]/g).length, 2);
     // Free now: claimed at once. A claimed card's time is not the owner's to change.
     assert.equal((await call('PUT', `/api/tasks/${B}/claim`, {})).status, 200);
     const held = await call('PUT', `/api/tasks/${B}/reschedule`, { not_before: soon });
@@ -266,7 +266,7 @@ test('task cards that wait for their time, against a real database', async (t) =
     assert.equal(r1.body.claimed_session, 'r1');
     const r2 = await call('PUT', `/api/tasks/${C}/claim`, { session_id: 'r2', scheduled_run: true });
     assert.equal(r2.status, 409);
-    assert.match(r2.body.error, /^Task already claimed by Eric since /);
+    assert.match(r2.body.error, /^Task already claimed by member-6 since /);
     assert.equal((await row(C)).claimed_session, 'r1');
     const person = await call('PUT', `/api/tasks/${C}/claim`, { session_id: 'conversation' });
     assert.equal(person.status, 200);
@@ -277,6 +277,22 @@ test('task cards that wait for their time, against a real database', async (t) =
     assert.equal(notAuto.body.error, `Card #${ready.body.id} is not marked auto; a scheduled run never takes it`);
     assert.equal((await row(ready.body.id)).status, 'open');
     await query("UPDATE tasks SET status = 'done', done_at = NOW() WHERE id = $1", [C]);
+
+    // Someone else's auto card: refused to a run of this account, and still there for the run of
+    // the person who opened it, and for this person when they ask for it in a conversation.
+    actor = VIN;
+    const E = (await call('POST', '/api/tasks', { project: 'daas', title: 'opened by Vin', auto: true })).body.id;
+    actor = MEMBER6;
+    const notMine = await call('PUT', `/api/tasks/${E}/claim`, { session_id: 'r3', scheduled_run: true });
+    assert.equal(notMine.status, 409);
+    assert.equal(notMine.body.error, `Card #${E} was opened by someone else; a scheduled run takes only cards its own account opened (ownmind_task_list with mine=true lists them)`);
+    assert.equal((await row(E)).status, 'open');
+    assert.equal((await call('PUT', `/api/tasks/${E}/claim`, { session_id: 'conversation' })).status, 200);
+    assert.equal((await call('PUT', `/api/tasks/${E}/drop`, { reason: 'handing it back' })).status, 200);
+    actor = VIN;
+    assert.equal((await call('PUT', `/api/tasks/${E}/claim`, { session_id: 'r4', scheduled_run: true })).status, 200);
+    actor = MEMBER6;
+    await query("UPDATE tasks SET status = 'done', done_at = NOW() WHERE id = $1", [E]);
 
     // The init lookup, as written in src/routes/memory.js, runs and puts the waiting card last.
     const src = readFileSync(path.join(repoRoot, 'src', 'routes', 'memory.js'), 'utf8');

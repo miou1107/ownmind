@@ -11,7 +11,7 @@ import { filterMembers }
   from '../client/src/pages/System/broadcast-recipient-filter.js';
 
 const USERS = [
-  { id: 1, name: 'Vin', email: 'vincent@fontrip.com' },
+  { id: 1, name: 'Vin', email: 'vin@example.com' },
   { id: 4, name: 'member-jo', email: 'member-jo@example.com' },
   { id: 7, name: 'member-kuo', email: 'member-kuo@example.com' },
 ];
@@ -23,9 +23,9 @@ describe('filterMembers', () => {
   });
 
   it('matches on email, case-insensitively', () => {
-    // 'VINCENT@' appears only in the email, and only in lower case there,
+    // 'VIN@' appears only in the email, and only in lower case there,
     // so this fails unless both sides are folded and email is searched.
-    const hits = filterMembers(USERS, 'VINCENT@', []);
+    const hits = filterMembers(USERS, 'VIN@', []);
     assert.deepEqual(hits.map((u) => u.id), [1]);
   });
 
@@ -40,7 +40,7 @@ describe('filterMembers', () => {
   });
 
   it('preserves the input order rather than match order', () => {
-    // 'o' hits all three: Vin through 'fontrip', member-jo and member-kuo through name.
+    // 'o' hits all three: Vin through 'example.com', member-jo and member-kuo through name.
     // The menu must list them the way the API returned them.
     assert.deepEqual(filterMembers(USERS, 'o', []).map((u) => u.id), [1, 4, 7]);
   });

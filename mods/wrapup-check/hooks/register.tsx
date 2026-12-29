@@ -432,6 +432,26 @@ const DARK = '<style>@media (prefers-color-scheme: dark){.t{fill:#ececec}.s{fill
 // Shown at the bottom once the wrap-up is done and every item is green.
 const PASSED = '成功通過所有收工檢查，可安心關閉此對話'
 
+// The desktop redraws the pane for every line scrolled. Once the pane has been clicked, any change
+// of the content's height during that redraw throws the scroll position off, so all three stay:
+// 1. This invisible 1x1 interactive picture: with it the desktop keeps the outermost Box instead of
+//    replacing everything, which jumps back to the top.
+// 2. The outermost Box is a row and the one inside is 100% wide: the old and the new content stand
+//    side by side for a moment and the height stays (in a column one is pushed below the other).
+// 3. A Box of fixed height around the checklist: the redraw moves the picture to the new content
+//    first, and the old content must not get shorter then.
+const KEEP = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>'
+
+// Height of one text line on the desktop, in pixels
+const LINE_PX = 20
+
+// The checklist's size on the desktop: as wide as the pane (given in characters), at most its own width.
+const checklistSize = (props: any, source: string) => {
+  const [, w, h] = /viewBox="0 0 (\d+) (\d+)"/.exec(source)!
+  const width = Math.min(Number(w), Math.max(200, Math.floor(((props?.bodyColumns ?? 40) + 1) * 8.36)))
+  return { width, height: Math.round((width * Number(h)) / Number(w)) }
+}
+
 const checklistSvg = (rows: WrapupRow[], handling: boolean, passed = false) => {
   const done = rows.filter(r => r.state === 'clean').length
   const head = 84, rh = 80
@@ -578,21 +598,33 @@ export const register: Register = on => {
     if (e.surface !== 'terminal' && r.rows.length > 0) {
       const { Svg } = ui
       const left = busy ? [] : r.rows.filter(x => x.state === 'dirty' || x.state === 'judge')
+      const source = checklistSvg(r.rows, busy, passed)
+      const isDesktop = e.surface === 'desktop'
+      const size = checklistSize(e.props, source)
+      const alt = `收工檢查，${progress}。${r.rows.map(x => `${x.name}：${shown(x, busy).text}`).join('；')}${passed ? `。${PASSED}` : ''}`
+      // Beside an interactive picture the desktop draws plain red and yellow too bright to read on
+      // white, so it gets the theme colors; the other surfaces keep the plain ones.
+      const tone = (state: WrapupRow['state']) => state === 'dirty' ? (isDesktop ? 'error' : 'red') : (isDesktop ? 'warning' : 'yellow')
       return (
-        <Box flexDirection="column" gap={1}>
-          {header}
-          <Svg source={checklistSvg(r.rows, busy, passed)} alt={`收工檢查，${progress}。${r.rows.map(x => `${x.name}：${shown(x, busy).text}`).join('；')}${passed ? `。${PASSED}` : ''}`} />
-          {left.length > 0 && (
-            <Box flexDirection="column">
-              <Text bold>還沒打勾的項目</Text>
-              {left.map(x => (
-                <Box flexDirection="column">
-                  <Text color={x.state === 'dirty' ? 'red' : 'yellow'}>{shown(x, busy).mark} {x.name}</Text>
-                  {x.lines.map(l => <Text dimColor wrap="wrap">　{l}</Text>)}
-                </Box>
-              ))}
-            </Box>
-          )}
+        <Box flexDirection="row" alignItems="flex-start">
+          {isDesktop && <Box position="absolute"><Svg source={KEEP} alt="" width={1} height={1} isInteractive /></Box>}
+          <Box flexDirection="column" gap={1} width="100%" flexShrink={0}>
+            {header}
+            {isDesktop
+              ? <Box height={size.height / LINE_PX} flexShrink={0}><Svg source={source} alt={alt} {...size} /></Box>
+              : <Svg source={source} alt={alt} />}
+            {left.length > 0 && (
+              <Box flexDirection="column">
+                <Text bold>還沒打勾的項目</Text>
+                {left.map(x => (
+                  <Box flexDirection="column">
+                    <Text color={tone(x.state)}>{shown(x, busy).mark} {x.name}</Text>
+                    {x.lines.map(l => <Text dimColor wrap="wrap">　{l}</Text>)}
+                  </Box>
+                ))}
+              </Box>
+            )}
+          </Box>
         </Box>
       )
     }

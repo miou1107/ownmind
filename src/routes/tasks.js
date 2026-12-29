@@ -15,7 +15,7 @@ import {
  *                              ?mine=true&closed=month  the caller's cards closed this month
  *                              ?all=true   admin+: every non-private card, any status
  *   PUT    /:id/claim    take an open card (or move my own claim to this session); with
- *                         scheduled_run, only a free `auto` card (PR #243 review)
+ *                         scheduled_run, only a free `auto` card the caller opened
  *   PUT    /:id/done     finish the card I hold — with evidence (v1.33.0)
  *   PUT    /:id/drop     hand back the card I hold, with a reason; with retry_at, defer it
  *                         to that time (issue #242)
@@ -120,6 +120,7 @@ export function createTasksRouter({ query, auth, logger = console }) {
   router.get('/', async (req, res) => {
     try {
       const uid = req.user.id;
+      const project = typeof req.query.project === 'string' ? req.query.project.trim() : '';
       const columns = req.query.full === 'true' ? CARD_COLUMNS : LIST_COLUMNS;
       // Each branch builds its own parameter list: Postgres refuses a statement that is
       // handed a parameter it never references, so `values` cannot start with the caller's
@@ -140,8 +141,10 @@ export function createTasksRouter({ query, auth, logger = console }) {
       } else if (req.query.mine === 'true') {
         values = [uid];
         where = `(t.user_id = $1 OR t.claimed_by = $1) AND t.status NOT IN ('done', 'reviewed', 'dropped')`;
+        // Named as well, only that project's: the list is cut at LIST_LIMIT, oldest first, and a
+        // scheduled run looking for its card must not lose it behind fifty older ones elsewhere.
+        if (project) { values.push(project); where += ' AND t.project = $2'; }
       } else {
-        const project = typeof req.query.project === 'string' ? req.query.project.trim() : '';
         if (!project) return res.status(400).json({ error: 'project, mine=true or all=true is required' });
         values = [uid, project];
         where = `t.project = $2 AND ${visibleWhere('t', '$1')} AND t.status IN ('open', 'claimed')`;
@@ -180,13 +183,16 @@ export function createTasksRouter({ query, auth, logger = console }) {
       // mine from another session" would let the second move the first one's claim to itself
       // and work the card too; a run takes only an open `auto` card nobody holds. A person in a
       // conversation (no scheduled_run) still moves their own claim here.
+      // And only one its own account opened: nobody watches a run, and the card's body is all it
+      // is told to do, so that has to come from the person whose account and machine it uses. A
+      // person in a conversation can still take a card anyone opened.
       const scheduled = req.body?.scheduled_run === true;
       // One statement decides: open and its time has come (issue #242), or already mine from
       // another session. A check before the UPDATE would leave a window; this leaves none.
       // The count is left alone, so a card the cap handed to its owner keeps its mark when it is
       // handed straight back (PR #243 review); the answer still carries `auto`.
       const free = `(status = 'open' AND (not_before IS NULL OR not_before <= NOW()))`;
-      const takeable = scheduled ? `(${free} AND auto = TRUE)` : `(${free} OR (status = 'claimed' AND claimed_by = $2))`;
+      const takeable = scheduled ? `(${free} AND auto = TRUE AND user_id = $2)` : `(${free} OR (status = 'claimed' AND claimed_by = $2))`;
       const r = await query(
         `UPDATE tasks SET status = 'claimed', claimed_by = $2, claimed_tool = $3, claimed_session = $4,
                 claimed_at = NOW(), updated_at = NOW()
@@ -202,6 +208,15 @@ export function createTasksRouter({ query, auth, logger = console }) {
         // Before its time is looked at: a run told "waits until" would schedule itself again
         // for a card it may never take.
         return res.status(409).json({ error: `Card #${row.id} is not marked auto; a scheduled run never takes it`, auto: false });
+      }
+      if (scheduled && Number(row.user_id) !== Number(uid)) {
+        // Before its time and its holder are looked at, for the same reason. Where to look
+        // instead goes into `error`: a routine that lists the whole project's queue meets this
+        // same card again every day.
+        return res.status(409).json({
+          error: `Card #${row.id} was opened by someone else; a scheduled run takes only cards its own account opened (ownmind_task_list with mine=true lists them)`,
+          own: false,
+        });
       }
       if (row.status === 'open' && row.too_early === true) {
         // The time goes into `error` itself, for the same reason as the holder's name below.

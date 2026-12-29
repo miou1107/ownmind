@@ -473,7 +473,7 @@ const PUNCTUATION_ONLY_REGEX = /^[-_+/=.]+$/;
 /**
  * Published identifiers that are public by design, and are therefore never credentials.
  *
- * The one entry so far is the Google Maps Place ID. A design document quoting three real ones
+ * The first entry was the Google Maps Place ID. A design document quoting three real ones
  * could not be committed: each is 27 characters of base64-ish text with no word structure, so
  * the length heuristic below read them as keys. They grant nothing — anyone can look one up —
  * and they were quoted as evidence, so masking them would have destroyed the point of the
@@ -500,6 +500,25 @@ const PUBLIC_IDENTIFIER_PATTERNS = [
     // hole and none of them has come up yet, so they go in when a real document is blocked by
     // one, on the terms in the header above.
     pattern: /^ChIJ[A-Za-z0-9_-]{16,250}$/,
+  },
+  {
+    name: 'git_commit_pin',
+    // `OWNMIND_COMMIT=<commit id>`: a release file naming the exact commit to deploy. A commit id
+    // carries no prefix of its own and 40 hex characters are also what a key looks like, so here
+    // the documented prefix is the variable's own name saying it is a commit — a bare digest, or
+    // one under any other name, stays with the heuristic. A commit id opens nothing: whoever can
+    // read the file can list them all.
+    //
+    // A name that also says KEY, TOKEN, SECRET, PASS, PWD, AUTH, CREDENTIAL or SESSION is not
+    // excused, because then it is no longer clear which of the two the value is. Those are looked
+    // for as letters anywhere in the name, not as a word between two underscores: `APIKEY_COMMIT`
+    // and `SECRETS_COMMIT` say it as plainly as `API_KEY_COMMIT` does, and read word by word both
+    // were excused. `AUTHOR_COMMIT` is refused along with them, which is the side to err on: the
+    // line goes back to the heuristic, where any other 40 hex characters already are.
+    //
+    // Only what git prints (40 characters, lower case) and only the env-file spelling. A 64-digit
+    // digest is what `openssl rand -hex 32` hands out, so it is left where it was.
+    pattern: /^(?![A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASS|PWD|AUTH|CREDENTIAL|SESSION))(?:[A-Z0-9]+_)*(?:COMMIT(?:_SHA)?|GIT_SHA)=[0-9a-f]{40}$/,
   },
 ];
 

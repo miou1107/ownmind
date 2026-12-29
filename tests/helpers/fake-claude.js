@@ -26,7 +26,7 @@ import { tempDir } from './temp-dir.js';
  * @param {number}  [opts.exitCode]
  * @param {number}  [opts.delayMs]    to drive the caller's timeout
  * @param {string}  [opts.prefix]     temp directory prefix, so a failure names its own test
- * @returns {{dir: string, bin: string, invocation: () => {argv: string[], stdin: string}}}
+ * @returns {{dir: string, bin: string, invocation: () => {argv: string[], stdin: string, pid: number}}}
  */
 export function fakeClaude({ stdout = '', exitCode = 0, delayMs = 0, prefix = 'om-fake-claude-' } = {}) {
   const dir = tempDir(prefix);
@@ -38,7 +38,7 @@ const fs = require('fs');
 let stdin = '';
 process.stdin.on('data', (d) => { stdin += d; });
 process.stdin.on('end', () => {
-  fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({ argv: process.argv.slice(2), stdin }));
+  fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({ argv: process.argv.slice(2), stdin, pid: process.pid }));
   setTimeout(() => {
     process.stdout.write(${JSON.stringify(stdout)});
     process.exit(${exitCode});

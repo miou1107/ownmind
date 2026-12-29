@@ -10,7 +10,104 @@ tests/consolidation-claim-instructions.test.js (new)     — sends that call to 
 tests/consolidation-claim-real-db.test.js (new)          — against a real Postgres (tests/helpers/real-db.js, skipped loudly without docker; server code imported after DB_* is set): the monthly job, init, the session-start line and two windows of one person: the second is refused and the first still holds the card, while a plain claim still moves it
 tests/session-start-render.test.js                       — the consolidation line's claim call carries scheduled_run: true
 
-## 未發版修改（2026-12-22，任務卡可以寫「幾點後才能做」和延後，issue #242 第一部分）
+## v1.33.26 修改（2026-12-27，把程式推上公開的 GitHub 之前先檢查內容；個資掃描多認出六種資料；文件和測試的主機名稱用假資料）
+
+package.json, package-lock.json                          — version 1.33.26; new script public:check
+README.md, docs/README.zh-TW.md, docs/README.ja.md       — current version v1.33.26; what is pushed here is checked first
+openspec/changes/v1.33.26-check-before-public/ (new)     — proposal, spec, tasks
+
+### 推送程式、貼 PR 和 issue、發布新版本之前，OwnMind 會先檢查有沒有不該公開的資料
+
+shared/public-check.js (new)                             — what may not be public: buildList on the server (salted digests), prepareList and checkLines on the computer, and the shapes of keys, addresses and numbers
+shared/public-check-samples.js (new)                     — invented values that look real, users and mail domains that are nobody's
+.github/public-names.txt (new)                           — names that stand in this repository on purpose
+src/routes/public-check.js (new), src/app.js             — GET /api/public-check/list, for admins only
+hooks/ownmind-public-check.js (new)                      — the check as a command: pre-push, --text, --since, --tree, --allow
+hooks/ownmind-git-passthrough                            — runs it first on a push to this repository; a check that is missing or cannot start stops that push
+hooks/ownmind-iron-rule-check.js                         — ahead of everything else it does with a command: a post with gh, a push around the check, and --allow
+hooks/lib/public-check.js (new)                          — the check as one function: compare, read, ask
+hooks/lib/public-check-git.js (new)                      — what a push brings: commits, messages, names, a whole version, and what of it could not be read
+hooks/lib/public-check-gh.js (new)                       — what a command line posts with gh, and which repository it goes to
+hooks/lib/public-check-command.js (new)                  — the three kinds of command the check has to do with
+hooks/lib/public-check-reader.js (new)                   — parts for the AI, its answers, and what it has read already
+hooks/lib/public-check-approval.js (new)                 — the questions, a person's yes, and what was let through, kept as keyed digests
+hooks/lib/public-check-report.js (new)                   — what the person and the AI are told
+hooks/lib/ask-local-ai.js (new), hooks/lib/local-judge.js — starting the user's own AI, taken out of the reply check, which uses it from there
+hooks/lib/typed-release.js                               — exports lastTyped, the last word a person typed
+shared/release-git.js                                    — exports closes: where a quote or a bracket of a command ends
+hooks/locales/zh.json, en.json, ja.json, en.override.json, ja.override.json — public.* (the wording waits for the owner's approval)
+docs/public-check.md (new), docs/release-check.md        — when it runs, what it looks for, what it does not see
+tests/public-check-*.test.js (new), tests/helpers/public-check-home.js (new) — the functions, and the installed hooks as their own processes with real git, the real route and an AI that says what it is told to
+tests/hook-english-fallbacks-match-dictionary.test.js    — the one line that is said without a dictionary
+tests/reply-check-review-round-two.test.js, tests/helpers/fake-claude.js — read the AI starter in its new place; the stand-in says its process id
+
+### 提交前的個資掃描，可以多認出六種資料
+
+scripts/privacy-scan.js, tests/privacy-scan.test.js      — finds what shared/public-check.js tells by its shape; reading a diff moved to hooks/lib/public-check-git.js
+
+### 文件和測試用的主機名稱、電腦名稱，一律用假資料
+
+CHANGELOG.md, db/031_collector_api_host.sql (a comment), docs/, openspec/changes/ and 8 test files — invented hosts and computer names
+
+### 兩個測試檔改用固定的範例值
+
+tests/auth-401-observability.test.js, tests/self-check.test.js — one fixed sample value; what the tests check is unchanged
+
+## v1.33.25 修改（2026-12-26，同仁的「整體分析」只包含自己的工作紀錄；排程只領同仁自己開的卡；問題回報先遮掉密碼和金鑰；修改密碼的次數限制；個資掃描沒有讀到內容就失敗）
+
+package.json, package-lock.json                          — version 1.33.25
+README.md, docs/README.zh-TW.md, docs/README.ja.md       — current version v1.33.25
+openspec/changes/v1.33.25-what-one-account-may-reach/ (new) — proposal, spec, tasks
+tests/account-boundaries-real-db.test.js (new)           — the notes a member gets, the masking of a problem report and the limit on wrong passwords, end to end: the real app, its auth and a real Postgres
+
+### 同仁打開「整體分析」，只會收到自己寫的工作紀錄
+
+src/utils/pitfalls-scope.js                              — new sessionNotesOwner(user): whose session notes a caller may read. null is everyone's, for admins; otherwise the caller's own id, and 0, which is nobody, without a usable one
+src/routes/me-narrative.js                               — the notes query is limited to that id before its LIMIT 100; sections.project_friction_scope says whose they are (own or team)
+src/lib/llm-narrative.js                                 — prompt rule 5: with the scope own the notes are one person's and are not written as the team's
+client/src/pages/Portal/NarrativePage.jsx                — the heading of part 10 names the scope to a member
+client/src/i18n/zh.json, en.json, ja.json, en.override.json, ja.override.json — narrative.s.project_friction_own
+tests/pitfalls-privacy.test.js                           — the statement is limited for a member and not for an admin, on both routes; the prompt and the heading say whose notes they are
+
+### AI 照排程自動領任務卡時，只會領同仁自己開的卡
+
+src/routes/tasks.js                                      — a claim with scheduled_run takes only a card the calling account opened; someone else's is refused with a message of its own, before its time and its holder are looked at; the list takes mine and project together, so older cards of other projects cannot push one off its 50 rows
+mcp/index.js                                             — ownmind_task_list sends both; the descriptions of the list and the claim
+docs/task-runner.md                                      — the daily routine lists the account's own cards in its project; what to do with a routine set up before this version
+tests/task-not-before.test.js, tests/task-not-before-real-db.test.js, tests/tasks.test.js — the claim and its refusals, the list, both prompts
+tests/mcp-request-content.test.js (new)                  — a real MCP client against a stub server: what the list and the problem report send
+
+### 同仁送出問題回報時，OwnMind 會先遮掉密碼和金鑰再存
+
+src/utils/bug-report-helpers.js                          — new maskReportSecrets (title, description, component, reproduce input and the whole context, through hooks/lib/redact.js; a value under a name that says it is a secret is masked whole; component is cut to its column) and maskedFields (which fields are stored otherwise than they were sent)
+src/routes/bug-reports.js                                — stores the masked report only, with the credential of the request as a known secret; answers with masked_fields; masking that fails is a 500 and stores nothing, as before
+hooks/lib/redact.js                                      — a name may be two words: "API key: ...", "access key = ..."
+mcp/index.js                                             — ownmind_report_bug: write what a key was for and never its value, and tell the person which fields were changed; a context_summary sent as text stays text
+tests/bug-report-helpers.test.js, tests/redact-strength.test.js — what is masked and what stays as written
+
+### 修改密碼時，舊密碼輸入錯 10 次，最久要等 15 分鐘才能再試
+
+src/middleware/password-check-limiter.js (new)           — passwordCheckLimiter: ten wrong current passwords in fifteen minutes for one account, counted together for both routes; wrongCurrentPassword(res) gives the answer and counts it
+src/routes/me.js, src/routes/admin.js                    — both routes that change a password run behind it
+tests/password-check-limiter.test.js (new)               — the count, what does not count, another account at the same address, and the default numbers
+tests/console-session-token.test.js, tests/me-change-password-status.test.js — the wrong-password answer is still a 400, now given in one place
+
+### 提交前的個資掃描，沒有讀到內容時會顯示失敗
+
+scripts/privacy-scan.js                                  — fails when nothing was read or less than git counts; --since <ref> for commits made already; names files that are not text; a listed name right after an escape such as \n is found; the user's own diff settings do not change what is read
+tests/privacy-scan.test.js                               — the script itself in a repository of its own, with a term list of its own
+
+### 測試和文件用的假資料，測試伺服器的位址
+
+CHANGELOG.md, docs/, openspec/changes/, mods/, tests/, shared/session-lessons.js, scripts/install-helpers/ensure-monitor-mod.cjs — invented names and placeholder addresses throughout (only comments in shared/ and scripts/)
+tests/helpers/app-server.js and the 11 test files that start a server themselves — listen on 127.0.0.1: on the wildcard address two files running at once could be given the same port
+
+## v1.33.24 修改（2026-12-25，任務卡可以寫「幾點後才能做」和延後，issue #242 第一部分；發版、提交與安裝提醒的五項修正，問題回報 #33）
+
+package.json, package-lock.json                          — version 1.33.24
+README.md, docs/README.zh-TW.md, docs/README.ja.md      — current version v1.33.24
+
+### 任務卡可以寫「幾點後才能做」，時間到了還不能驗就延後再查
 
 db/037_task_not_before.sql (new)                         — tasks.not_before (TIMESTAMPTZ), tasks.defer_count (INT NOT NULL DEFAULT 0); additive
 shared/task-body.js                                      — MAX_DEFERS = 3; parseTaskTime (ISO 8601 with its offset, the date and clock must exist as written, 1970 or later and not past 9999-12-31T23:59:59Z in UTC, or nothing); normalizeTaskCreate keeps not_before; normalizeTaskDefer (retry_at later than now); normalizeTaskReschedule (the key must be there; a time later than now, or null / empty to clear); deferNote, deferLimitNote, rescheduleNote
@@ -18,15 +115,70 @@ src/routes/tasks.js                                      — create stores not_b
 src/routes/memory.js                                     — init's project cards carry not_before (while too early) and needs_owner, waiting cards last
 hooks/lib/fetch-project-tasks.js, hooks/lib/render-session-context.js — the Task cards block prints "not before <local time with offset>" and "deferred too many times, waits for its owner"
 mcp/index.js                                             — not_before on ownmind_task_create, retry_at on ownmind_task_drop (the drop answer carries taskDeferNotice), claim and list descriptions name both markers; new ownmind_task_reschedule (the owner's tool, never from a scheduled run nor to put off a card, move a run set for the old time; an empty not_before clears it; the answer carries taskRescheduleNotice); the claim description points to it when the person who opened a card says to work it now; ownmind_task_claim takes scheduled_run (true or the text "true"; sent as a boolean)
+mcp/lib/required-args.js                                 — EMPTY_IS_A_VALUE: an empty not_before on ownmind_task_reschedule clears the card's time, so the client sends it instead of answering "missing required argument"; leaving the field out is still caught
 mcp/lib/memory-keeping.js                                — taskDeferNotice: until when in local time and which deferral, or that whoever opened it asks an AI in a conversation to take it; taskRescheduleNotice: the new time in local time, or that an AI can take the card now, and what is left for the person (ask an AI to take a card that is not auto, or to move an auto card's run)
 client/src/pages/Portal/tasks-vm.js, TasksPage.jsx       — cardMarker; the card line shows the two markers (personal and team pages share TaskCard)
 client/src/i18n/zh.json, en.json, ja.json, en.override.json, ja.override.json — tasks.not_before, tasks.needs_owner
 docs/task-runner.md                                      — a card that waits for its time: one one-shot run per card at not_before, claim by id, auto cards only, a run refused as too early schedules itself at the named time, defer with retry_at and move the run, the cap; a run never calls ownmind_task_reschedule, the person who opened a card fixes a wrong time through an AI in a conversation, which moves the card's one-shot run; an auto card keeps its count; both prompts claim with scheduled_run: true, stop when refused, and still hand back a card whose auto is false (an older client does not send scheduled_run)
 docs/setup-claude-code.md                                — ownmind_task_reschedule in the tool table
-openspec/changes/v1.33.22-a-card-that-waits-for-its-time/ (new) — proposal, spec, tasks
+openspec/changes/v1.33.24-a-card-that-waits-for-its-time/ (new) — proposal, spec, tasks
 tests/task-not-before.test.js (new)                      — time parsing (and the 9999 limit), create, claim refused early, a claim that lost the race on the dot, a claim leaves the count alone, scheduled_run takes only a free auto card, reopen starts the deferrals over, the owner changes or clears the time and nobody else can, list markers and order, defer and the cap, plain drop unchanged, migration, init, MCP schema and notices, session-start block, console marker, runner doc
 tests/task-not-before-real-db.test.js (new)              — the same SQL against a real Postgres (tests/helpers/real-db.js): early claim refused, order, three deferrals, the cap on the count before the deferral, a run refused the card the cap handed back and the mark kept when a person takes it and hands it back, plain drop, a retry_at past the limit is a 400, reopen starting the deferrals over, a time past the limit is a 400, a wrong-year card the owner moves and clears while an admin who did not open it is refused, an auto card keeps its count when its time changes while a card the cap handed back starts over, an ordinary card deferred 3 times and cleared is not marked, two runs under one account cannot both take a card while a conversation still moves its own claim, the init lookup; skipped loudly without docker
+tests/task-reschedule-client.test.js (new)               — a real MCP client against a stub server: an empty time reaches the server as null, a call without not_before is never sent, a new time goes through; skipped without mcp/node_modules
+tests/required-args.test.js                              — the same rule on findMissingArgs, and that any other tool still counts an empty value as missing
 tests/tasks.test.js                                      — create carries not_before; the claim statement carries the time condition
+
+### PR 的標題或內文寫到版本號，不會再被當成推版本標籤
+
+shared/release-git.js                                    — new shellCommands (the line as the shell reads it: each simple command, its words without their quotes, what runs inside `$( )` and backticks as `inner`, a word only the shell can work out marked dynamic, `plain: false` for a here-document or a quote that never closes); new withoutProse (the line without the titles, bodies and notes given to the checked verbs of `gh pr`, `gh issue` and `gh release`, and the one command each of them belongs to)
+hooks/lib/action-gate.js                                 — reading(command): a rule's pattern, and the version-tag push test, count a match that is still there without those titles and bodies, or that lies inside the one command a title belongs to; a match that needs one command and the prose of another no longer counts; a line that cannot be read that way is matched whole, as before
+tests/shell-commands.test.js (new)                       — where one command ends and the next begins, what the reader does not follow and says so, the line without the words written for people
+tests/gate-branch-push.test.js (new)                     — a branch push followed by a pull request whose title names a version is not asked about; a build on the server, a push only the shell can resolve, a rule that reads from one command into the next, a rule about titles and a rule with no pattern are all still stopped
+
+### 你打了「發版」，AI 推版本標籤時不用再同意一次
+
+hooks/lib/typed-release.js (new)                         — releaseGoAhead (a message that says "release" and nothing else: one line of at most 40 characters, words for releasing in Chinese and English, optionally a version or the test machine; a question, a "not yet", a "done" or an unfinished sentence is not one); versionsPushed (what a push sends as far as versions go, or null when it cannot be taken as it stands); typedRelease (the last thing a person typed in the Claude Code transcript, at most two hours old; one message covers one version, with one tag for the test machine and one for production, on one remote out of one folder; its use is written to gate-typed-<message id>.json under a lock before anything is let through); closeTypedRelease
+hooks/lib/action-gate.js                                 — evaluateGate takes transcriptPath and cwd; for an ask_first rule in verbal mode, versionsReleased reads what the line releases and typedRelease answers for it; the question is asked as before for a line that is not plain, a push with anything in front of it, a rule whose pattern still matches the push without its version tags, a folder that cannot be followed, and any other command not known to look, wait, merge or tag (changesNothing); the allow carries gate.allow.typed, and the audit entry approval_mode 'typed' with the message id and its words; a release that went out on a spoken approval closes the typed message; whatever the reader throws ends in the question
+hooks/ownmind-iron-rule-check.js                         — passes transcript_path (not for a helper agent's call) and cwd to the gate; checkRelease(command) also runs when the gate's allow has something to say, so a release somebody agreed to is still checked before it goes out
+hooks/lib/gate-provision.js                              — the session sweep also removes gate-typed-* records
+hooks/locales/zh.json, en.json, en.override.json, ja.json, ja.override.json — gate.allow.typed (the wording waits for the owner's approval)
+tests/gate-typed-release.test.js (new)                   — which messages are a go-ahead and which are not; one message is one version, one remote and one folder; what else may stand on the line; only the last thing a person typed counts, for two hours, once; a rule that wants the code still wants it; unreadable records, a missing folder and a reader that throws all end in the question; the hook reads the conversation it was called from and asks a helper agent
+tests/release-check.test.js                              — the hook still runs the release check for a release somebody agreed to
+tests/gate-provisioning.test.js, tests/hook-english-fallbacks-match-dictionary.test.js — the swept file names and the new key
+
+### 替基準分支最新的提交打版本標籤，不會因為資料夾落後被擋下
+
+shared/release-git.js                                    — new tagTargets (which commit each tag in the line goes on); standingCommit (a commit id, a tag, a branch here or as fetched, or one counted back from; HEAD is not one); placeTags (where those commits stand against the base, or null when any tag follows the checkout); gitFacts takes the command; buildReleaseReport adds a line for each placed tag and blocks one that lacks commits of the base and is not part of it, or that sits where a local branch lags behind the base; isReleaseCommand: a push that only takes tags off the remote is not a release
+hooks/lib/release-check.js                               — runReleaseCheck takes the command and hands it to gitFacts
+docs/release-check.md                                    — when the check runs, which commit is judged, and the line each placed tag gets
+tests/release-check-tag-target.test.js (new)             — where git lets the commit be written; a tag on the newest commit of the base goes through from a stale folder and from a worktree; an older commit of the base goes through with a note; a commit that lacks merged work, a tag that follows the stale checkout and a lagging local branch are stopped; a commit the folder does not have is reported; taking a tag off the remote releases nothing
+tests/release-check.test.js                              — taking a tag off the remote is not a release; the hook judges a tag on the commit it names
+
+### 設定檔裡的提交編號，提交時不會再被當成密碼
+
+shared/secret-detect.js                                  — new documented format git_commit_pin: a whole line NAME=<40 lowercase hex characters> whose name ends in COMMIT, COMMIT_SHA or GIT_SHA and holds none of KEY, TOKEN, SECRET, PASS, PWD, AUTH, CREDENTIAL, SESSION
+tests/secret-detect-unit.test.js                         — such a line goes through; the same characters with no name, under another name, under a name that also says what it unlocks, or with anything else as the value are still caught; a real key format still wins
+
+### AI 只是讀金鑰或帶著金鑰查資料時，對話裡不會再出現「安裝」的提醒
+
+shared/helpers.js                                        — detectCommandTrigger: naming an API key or credentials is now only the condition, and the command is an install when one of its parts also stores or changes a credential (storesCredential: a value kept by the shell or the system, a key printed into a file, a credentials file written, replaced or removed, an edit in place, the commands that exist to store one); running an install script is an install as before
+tests/iron-rule-install-trigger.test.js                  — commands that only read or use a key are not an install; commands that store or change one are; the ones that store one and are not seen are listed; through the hook, a request that only sends a key stays silent and writing a key into a file names the rules
+tests/iron-rule-trigger-parity.test.js                   — the shared classifier and the hook agree on the new cases
+
+## v1.33.23 修改（2026-12-24，收工檢查面板點過之後可以正常捲動）
+
+package.json, package-lock.json                          — version 1.33.23
+README.md, docs/README.zh-TW.md, docs/README.ja.md      — current version v1.33.23
+mods/wrapup-check/hooks/register.tsx                     — desktop only: an invisible 1x1 interactive Svg, a row as the outermost Box, a fixed-height Box around the checklist (checklistSize), so a redraw no longer moves the scroll position after a click; the open items use the theme colors error / warning
+mods/wrapup-check/hooks/pane.test.tsx                    — new test for those three parts and the colors; the desktop tests read the checklist picture, not the first Svg
+
+## v1.33.22 修改（2026-12-23，伺服器改用 Node 24）
+
+package.json, package-lock.json                          — version 1.33.22
+Dockerfile                                               — both stages build from node:24-alpine (was node:20-alpine)
+.github/workflows/test.yml                               — comment only: node 24 is production, node 20 is the oldest version supported on people's own machines; the matrix is unchanged
+src/services/zip-writer.js                               — comment only: why it keeps its own crc32 (the tests also run on Node 20)
+README.md, docs/README.zh-TW.md, docs/README.ja.md      — current version v1.33.22; tech stack: the backend runs on Node.js 24; the client requirement stays Node.js 20+
 
 ## v1.33.21 修改（2026-12-13，說「開工」時列出這個專案的新進度）
 

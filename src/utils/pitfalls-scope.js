@@ -10,6 +10,9 @@
  *
  * Admins keep the cross-user view — auditing the team is what the page is for. A member sees
  * their own rows.
+ *
+ * The narrative also quoted everyone's session notes word for word (`friction_points`, what a
+ * person wrote about where they got stuck); sessionNotesOwner says whose it may read.
  */
 import { isAtLeast } from './roles.js';
 
@@ -43,4 +46,19 @@ export function hideOthersRuleTitles(sections, user) {
     ...sections,
     compliance: sections.compliance.map((r) => (Number(r.user_id) === self ? r : { ...r, title: null })),
   };
+}
+
+/**
+ * Whose session notes the team narrative may read for this caller. The answer goes into the
+ * statement as `user_id = $1`, not into a filter over its result: the list is cut at 100 rows,
+ * so filtering afterwards would lose a member's own notes behind other people's.
+ *
+ * @param {{ id: number|string, role: string }|null|undefined} user
+ * @returns {number|null} null for everyone's (admins), otherwise the caller's own id; 0, which
+ *   is no account, when there is no usable id
+ */
+export function sessionNotesOwner(user) {
+  if (user && isAtLeast(user.role, 'admin')) return null;
+  const self = Number(user && user.id);
+  return Number.isInteger(self) ? self : 0;
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { wrongCurrentPassword } from '../src/middleware/password-check-limiter.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(__dirname, '..');
@@ -45,11 +46,14 @@ describe('v1.20.1 — POST /change-password status code for wrong old password',
 
   it('wrong-old-password response must be 400', () => {
     assert.ok(handlerMatch);
-    // Find the nearest status(N) call within 80 chars before "舊密碼錯誤".
-    // Reverse match to capture the last status that precedes it.
-    const m = handlerMatch[0].match(/status\((\d+)\)[\s\S]{0,80}?舊密碼錯誤/);
-    assert.ok(m, 'status call for the "wrong old password" response not found');
-    assert.equal(m[1], '400',
+    // The answer moved into wrongCurrentPassword(), which also counts it (v1.33.25), so the
+    // status is read off what it sends rather than off the handler's text.
+    assert.match(handlerMatch[0], /if \(!ok\) return wrongCurrentPassword\(res\)/);
+    const sent = {};
+    const res = { locals: {}, status(c) { sent.status = c; return this; }, json(b) { sent.body = b; return this; } };
+    wrongCurrentPassword(res);
+    assert.equal(sent.status, 400,
       'wrong old password must return 400 — semantically "user input error", separate from "expired token" (401)');
+    assert.deepEqual(sent.body, { error: '舊密碼錯誤' });
   });
 });

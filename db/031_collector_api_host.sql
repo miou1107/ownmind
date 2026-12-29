@@ -14,5 +14,5 @@ ALTER TABLE collector_heartbeat
   ADD COLUMN IF NOT EXISTS api_host VARCHAR(255);
 
 COMMENT ON COLUMN collector_heartbeat.api_host IS
-  'Host part of the URL this collector posts to (e.g. fapa.welcometw.com). NULL means a '
+  'Host part of the URL this collector posts to (e.g. mind.example.com). NULL means a '
   'collector older than v1.32.0, which cannot say.';

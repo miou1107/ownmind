@@ -77,7 +77,7 @@ describe('findSimilarMemories — one query, two answers', () => {
 describe('concluded markers on a project title', () => {
   it('match at the start or the end, with or without brackets', () => {
     assert.equal(concludedMarker('【已過時】idaytour 的 Gemini 金鑰'), '已過時');
-    assert.equal(concludedMarker('已結案 kkvin.com 轉址'), '已結案');
+    assert.equal(concludedMarker('已結案 example.com 轉址'), '已結案');
     assert.equal(concludedMarker('Vinutes v0.4.19 講者人數誤判（已合併）'), null, 'inside brackets of another kind is not a marker');
     assert.equal(concludedMarker('Vinutes v0.4.19 已合併'), '已合併');
     assert.equal(concludedMarker('PR #36 已關單'), '已關單');
@@ -99,8 +99,8 @@ describe('waiting markers', () => {
   it('read the title or the first line of the content', () => {
     assert.equal(isWaiting('待決定：Ad Manager 要不要續約', ''), true);
     assert.equal(isWaiting('庫存卡', '待確認 悠遊卡什麼時候出貨\n其他內容'), true);
-    assert.equal(isWaiting('API 開通', '等 Adam 回覆'), true);
-    assert.equal(isWaiting('API 開通', '其他內容\n等 Adam 回覆'), false, 'a later line does not count');
+    assert.equal(isWaiting('API 開通', '等 member-5 回覆'), true);
+    assert.equal(isWaiting('API 開通', '其他內容\n等 member-5 回覆'), false, 'a later line does not count');
     assert.equal(isWaiting('一般記憶', '內容'), false);
     assert.ok(new RegExp(WAITING_REGEX).test('待執行 下個月再跑'));
   });

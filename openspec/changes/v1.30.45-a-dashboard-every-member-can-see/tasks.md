@@ -8,7 +8,7 @@
       string literals so `claude plugin validate` lists them
 - [x] Paths joined with the home folder's own separator; no usable home → empty charts
 - [x] Warning toast closes after 5 seconds (`timeoutMs: 5000`, synced from Vin's copy)
-- [x] Plugin test for Windows (HOME unset, HOME=/c/Users/amy)
+- [x] Plugin test for Windows (HOME unset, HOME=/c/Users/user1)
 - [x] `claude plugin validate` passes with no warnings; `claude plugin test` passes
 
 ## 2. Settings helper

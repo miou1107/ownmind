@@ -746,7 +746,7 @@ const TOOLS = [
   },
   {
     name: "ownmind_ask_later",
-    description: "Park a question for the person about one memory, to be asked at a natural moment in a session whose project matches the memory's (at most three per session start). Use it only for what the machine cannot answer — did Adam open the API, was the form resent; git log, the file system and the server answer the rest, so check those first. One open question per memory; a second call replaces the text. Being listed in a session's context is not being asked: right after you put the question to the person, call ownmind_question_asked with its Q# number as question_id. A question asked on two different days and still unanswered 14 days later archives its project memory automatically (兩次未確認，自動歸檔), so park only what is worth that. Relay the returned notice.",
+    description: "Park a question for the person about one memory, to be asked at a natural moment in a session whose project matches the memory's (at most three per session start). Use it only for what the machine cannot answer — did a colleague open the API, was the form resent; git log, the file system and the server answer the rest, so check those first. One open question per memory; a second call replaces the text. Being listed in a session's context is not being asked: right after you put the question to the person, call ownmind_question_asked with its Q# number as question_id. A question asked on two different days and still unanswered 14 days later archives its project memory automatically (兩次未確認，自動歸檔), so park only what is worth that. Relay the returned notice.",
     inputSchema: {
       type: "object",
       properties: {
@@ -889,7 +889,7 @@ const TOOLS = [
         title: { type: "string", description: "One line: what done looks like" },
         body: { type: "string", description: "The brief: context, files, how to verify. At most 4000 characters" },
         links: { type: "object", description: "(optional) name → URL, e.g. { issue: 'https://...' }", additionalProperties: { type: "string" } },
-        auto: { type: "boolean", description: "(optional) true when a scheduled session may pick it up with nobody watching" },
+        auto: { type: "boolean", description: "(optional) true when a scheduled run of this person's own account may pick it up with nobody watching. A scheduled run never takes a card someone else opened" },
         private: { type: "boolean", description: "(optional) true to hide the card from other members" },
         not_before: { type: "string", description: "(optional) The earliest time the card may be worked, when the work can only be done or checked from then on: ISO 8601 with the person's offset, e.g. 2026-12-18T11:00:00+08:00 (a time without an offset is refused). The card is listed before then but nobody can claim it" },
       },
@@ -898,23 +898,23 @@ const TOOLS = [
   },
   {
     name: "ownmind_task_list",
-    description: "Open and claimed task cards. Pass project to see a project's queue, or mine=true for the cards this person owns or holds. Call this when the person says 'continue #N', 'what is queued', or 'pick a card'. A card with too_early=true waits until its not_before and cannot be claimed yet; one with needs_owner=true was deferred too many times and waits for its owner to decide.",
+    description: "Open and claimed task cards. Pass project to see a project's queue, mine=true for the cards this person owns or holds, or both for theirs in that project. Call this when the person says 'continue #N', 'what is queued', or 'pick a card'. A card with too_early=true waits until its not_before and cannot be claimed yet; one with needs_owner=true was deferred too many times and waits for its owner to decide.",
     inputSchema: {
       type: "object",
       properties: {
         project: { type: "string", description: "Project name; the queue of that project" },
-        mine: { type: "boolean", description: "true: cards this person owns or has claimed, any project" },
+        mine: { type: "boolean", description: "true: cards this person owns or has claimed, in every project unless project is given too" },
       },
     },
   },
   {
     name: "ownmind_task_claim",
-    description: "Take a task card for this session. Refused when someone else holds it, and refused before the card's not_before (the error says until when). If the person who opened the card says it can be worked now, or that its time is wrong, change or clear that time with ownmind_task_reschedule first (only that person can); a scheduled run never does. A card held by this person from another conversation moves to this one. A scheduled run passes scheduled_run: true: it then takes only an open card marked auto that nobody holds, and stops when refused. A claim older than 24 hours is handed back by the server.",
+    description: "Take a task card for this session. Refused when someone else holds it, and refused before the card's not_before (the error says until when). If the person who opened the card says it can be worked now, or that its time is wrong, change or clear that time with ownmind_task_reschedule first (only that person can); a scheduled run never does. A card held by this person from another conversation moves to this one. A scheduled run passes scheduled_run: true: it then takes only an open card marked auto that this person opened and nobody holds, and stops when refused. A claim older than 24 hours is handed back by the server.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "number", description: "Card id" },
-        scheduled_run: { type: "boolean", description: "true only when this session is a scheduled run with nobody in the conversation, or the background subagent working the memory consolidation card. Refused then unless the card is open, marked auto and held by nobody, this person's other sessions included" },
+        scheduled_run: { type: "boolean", description: "true only when this session is a scheduled run with nobody in the conversation, or the background subagent working the memory consolidation card. Refused then unless the card is open, marked auto, opened by this person and held by nobody, this person's other sessions included" },
       },
       required: ["id"],
     },
@@ -1069,7 +1069,7 @@ const TOOLS = [
   },
   {
     name: "ownmind_report_bug",
-    description: "Report a bug or design issue in OwnMind itself (plain words: the user thinks OwnMind misbehaved and wants to tell the developer).\n\nIMPORTANT: Before calling this tool, show the field contents to the user, then wait until they type the submit phrase, and pass exactly what they typed as confirm_string.\n\nThis is a protocol you are asked to follow, NOT something the server enforces. The server checks that confirm_string has the expected value; it cannot tell whether you or the user produced those characters. Report which it was in confirmation_declared: 'user_typed' only when the user actually typed the phrase in response to your preview, 'ai_filled' when you supplied it yourself. Reports are read by a person deciding what to act on, and one that nobody looked at is worth knowing about as such.",
+    description: "Report a bug or design issue in OwnMind itself (plain words: the user thinks OwnMind misbehaved and wants to tell the developer).\n\nIMPORTANT: Before calling this tool, show the field contents to the user, then wait until they type the submit phrase, and pass exactly what they typed as confirm_string.\n\nThis is a protocol you are asked to follow, NOT something the server enforces. The server checks that confirm_string has the expected value; it cannot tell whether you or the user produced those characters. Report which it was in confirmation_declared: 'user_typed' only when the user actually typed the phrase in response to your preview, 'ai_filled' when you supplied it yourself. Reports are read by a person deciding what to act on, and one that nobody looked at is worth knowing about as such.\n\nWrite what a key or a password was for, never the value. The server replaces whatever looks like one with [REDACTED] before it stores the report and lists the fields it changed in masked_fields; when that is not empty, tell the user which ones, because the stored text is then not the one they confirmed.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1642,9 +1642,11 @@ async function handleTool(name, args) {
       if (args.mine !== true && !project) {
         throw new Error('ownmind_task_list: pass project (or mine=true); this session has no project directory to infer it from.');
       }
-      const qs = args.mine === true ? 'mine=true' : `project=${encodeURIComponent(project)}`;
+      // With mine, only a project the caller named: the one this session is in was not asked for.
+      const listed = args.mine === true ? (args.project || null) : project;
+      const qs = [args.mine === true && 'mine=true', listed && `project=${encodeURIComponent(listed)}`].filter(Boolean).join('&');
       const data = await callApi("GET", `/api/tasks?${qs}`);
-      logEvent('task_list', { project: args.mine === true ? null : project, mine: args.mine === true, count: Array.isArray(data) ? data.length : 0 });
+      logEvent('task_list', { project: listed, mine: args.mine === true, count: Array.isArray(data) ? data.length : 0 });
       return data;
     }
 
@@ -1766,7 +1768,9 @@ async function handleTool(name, args) {
         component: args.component || null,
         reproduce_input: args.reproduce_input || null,
         context_blob: {
-          ...(args.context_summary || {}),
+          // Text spread into an object comes out one character per key, which nobody can read and
+          // the server's masking cannot either.
+          ...(typeof args.context_summary === 'string' ? { summary: args.context_summary } : args.context_summary),
           env: {
             os: process.platform,
             node: process.version,

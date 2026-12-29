@@ -61,6 +61,20 @@ test('env, YAML and compound names', () => {
   ]) assertGone(redact(text), secret, text);
 });
 
+test('a name of two words, the way people write one in a sentence or a report', () => {
+  // OwnMind's own keys are plain UUIDs: only the name in front says what this is.
+  const id = '11111111-2222-4333-8444-555555555555';
+  for (const text of [
+    `API key: ${id}`,
+    `OwnMind key: ${id}`,
+    `Access Key = ${id}`,
+    `API key\uff1a${id}`,
+  ]) assertGone(redact(text), id, text);
+  // With neither a colon nor an equals sign after it, it is prose and stays as it is.
+  const prose = 'the API key is in the keychain; a private key was never written down';
+  assert.equal(redact(prose), prose);
+});
+
 test('CLI flags with a space', () => {
   const secret = 'Kp4' + r(17);
   assertGone(redact(`mysql --password ${secret} -h db`), secret, '--password');

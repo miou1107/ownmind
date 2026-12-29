@@ -202,8 +202,8 @@ describe('v1.33.0 — the action table: method, path, body', () => {
   });
 
   it('ask_later: POST /api/memory/consolidation/questions {memory_id, question, sync_token}', async () => {
-    const { out, calls } = await run('ownmind_ask_later', { memory_id: 300, question: 'Adam 開 API 了嗎？' });
-    assert.deepEqual(calls, [{ method: 'POST', path: '/api/memory/consolidation/questions', body: { memory_id: 300, question: 'Adam 開 API 了嗎？', sync_token: token } }]);
+    const { out, calls } = await run('ownmind_ask_later', { memory_id: 300, question: 'member-5 開 API 了嗎？' });
+    assert.deepEqual(calls, [{ method: 'POST', path: '/api/memory/consolidation/questions', body: { memory_id: 300, question: 'member-5 開 API 了嗎？', sync_token: token } }]);
     assert.equal(out.notice, '已記下要問你的問題（記憶 #300），要撤銷跟我說一聲');
   });
 

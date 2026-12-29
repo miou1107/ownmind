@@ -56,7 +56,11 @@ const COMMANDS = [
   // then tidies up is a deploy; the shell chain tested delete first and disagreed.
   { command: 'docker compose up -d && rm -rf ./old', expected: 'deploy' },
   { command: 'bash install.sh --api-key abc', expected: 'install' },
-  { command: 'curl -H "X-API-KEY: k" https://x/api', expected: 'install' },
+  // Was `install` while naming a key was enough. A request that sends one changes nothing on
+  // the machine, and the rule these words are for is about a key that was just changed.
+  { command: 'curl -H "X-API-KEY: k" https://x/api', expected: null },
+  { command: 'export OWNMIND_API_KEY=abc', expected: 'install' },
+  { command: 'echo "OWNMIND_API_KEY=abc" >> .env', expected: 'install' },
   // A dependency install is not an install: a reminder in front of every `npm install` is
   // one the user learns to scroll past.
   { command: 'npm install', expected: null },

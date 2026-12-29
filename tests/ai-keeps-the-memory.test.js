@@ -79,7 +79,7 @@ test('the AI keeps the memory: states, duplicates, consolidation, lessons, tasks
     db.psql(`
       INSERT INTO users (id, email, name, api_key, role, settings) VALUES
         (1, 'vin@example.com', 'Vin', 'key-vin', 'user', '{}'::jsonb),
-        (2, 'eric@example.com', 'Eric', 'key-eric', 'admin', '{}'::jsonb)
+        (2, 'member-2@example.com', 'member-2', 'key-member-2', 'admin', '{}'::jsonb)
       ON CONFLICT (id) DO NOTHING;
       SELECT setval(pg_get_serial_sequence('users','id'), 10);
     `);
@@ -237,7 +237,7 @@ test('the AI keeps the memory: states, duplicates, consolidation, lessons, tasks
     const stale = await ok201({ title: '南投旅遊網最新消息讀不出來', content: '2026-06 的修法，等上線' });
     db.psql(`UPDATE memories SET updated_at = NOW() - INTERVAL '100 days' WHERE id = ${stale.id}`);
     await init(); // the row above was the newest; moving its updated_at moved the sync token
-    const waiting = await ok201({ title: 'Taiwan PASS API', content: '等 Adam 回覆開通日期\n其他內容', tags: ['project:taiwan-pass'] });
+    const waiting = await ok201({ title: 'Taiwan PASS API', content: '等 member-5 回覆開通日期\n其他內容', tags: ['project:taiwan-pass'] });
     db.psql(`
       INSERT INTO session_lessons (user_id, project, stuck, fix, status, created_at)
       VALUES (1, 'om', '舊教訓', '舊修法', 'new', NOW() - INTERVAL '10 days'),
@@ -262,16 +262,16 @@ test('the AI keeps the memory: states, duplicates, consolidation, lessons, tasks
     assert.deepEqual(cand.json.closed_tasks.map((c) => c.title), ['本月關掉的卡']);
 
     // ── 6. Questions ────────────────────────────────────────────────────────────────
-    const q1 = await call('POST', '/api/memory/consolidation/questions', { memory_id: waiting.id, question: 'Adam 開 API 了嗎？' });
+    const q1 = await call('POST', '/api/memory/consolidation/questions', { memory_id: waiting.id, question: 'member-5 開 API 了嗎？' });
     assert.equal(q1.status, 201, JSON.stringify(q1.json));
     assert.equal(q1.json.project, 'taiwan-pass');
-    const q2 = await call('POST', '/api/memory/consolidation/questions', { memory_id: waiting.id, question: 'Adam 說什麼時候開 API？' });
+    const q2 = await call('POST', '/api/memory/consolidation/questions', { memory_id: waiting.id, question: 'member-5 說什麼時候開 API？' });
     assert.equal(q2.json.id, q1.json.id, 'one open question per memory; the second call updates the text');
-    assert.equal(q2.json.question, 'Adam 說什麼時候開 API？');
+    assert.equal(q2.json.question, 'member-5 說什麼時候開 API？');
     const leakyQuestion = await call('POST', '/api/memory/consolidation/questions', { memory_id: waiting.id, question: `${TOKEN} 還要用嗎？` });
     assert.equal(leakyQuestion.status, 400, JSON.stringify(leakyQuestion.json));
     assert.equal(leakyQuestion.json.redirect_tool, 'ownmind_set_secret');
-    assert.equal(db.psql(`SELECT question FROM consolidation_questions WHERE id = ${q1.json.id}`).trim(), 'Adam 說什麼時候開 API？', 'the open question kept its text');
+    assert.equal(db.psql(`SELECT question FROM consolidation_questions WHERE id = ${q1.json.id}`).trim(), 'member-5 說什麼時候開 API？', 'the open question kept its text');
     // Issue #230: hooks before this fix report every question they put into a session's
     // context as asked. Being handed to the AI is not being asked: the route still answers
     // those hooks, and counts nothing.
@@ -330,7 +330,7 @@ test('the AI keeps the memory: states, duplicates, consolidation, lessons, tasks
     assert.equal(state.consolidation.card.id, card.id);
     assert.equal(state.consolidation.card.title, `整理記憶 ${month}`);
     assert.equal(state.consolidation.report, null);
-    assert.deepEqual(state.consolidation.questions, [{ id: q1.json.id, memory_id: waiting.id, project: 'taiwan-pass', question: 'Adam 說什麼時候開 API？' }]);
+    assert.deepEqual(state.consolidation.questions, [{ id: q1.json.id, memory_id: waiting.id, project: 'taiwan-pass', question: 'member-5 說什麼時候開 API？' }]);
     db.psql(`UPDATE consolidation_questions SET last_asked_at = NOW() - INTERVAL '1 day' WHERE id = ${q1.json.id}`);
     const askedNextDay = await call('POST', `/api/memory/consolidation/questions/${q1.json.id}/asked`, {});
     assert.equal(askedNextDay.json.asked_count, 2, 'an ask on another day counts');

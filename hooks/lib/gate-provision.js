@@ -25,11 +25,11 @@ const NONCE_CONTENT = /^[0-9a-f]{32}$/;
 /** sessionId lands in state file names; same collapse rule as action-gate-cli.js. */
 const SAFE_SESSION_ID = /^[A-Za-z0-9._-]+$/;
 /**
- * Per-session state only: receipts, asks, limits, nonces. `gate.key` (per-machine),
- * `gate-current-session` (always current by definition) and `gate-log.jsonl` (audit
- * record) never match this prefix and are never swept.
+ * Per-session state only: receipts, asks, limits, nonces, and what a typed go-ahead was used
+ * for. `gate.key` (per-machine), `gate-current-session` (always current by definition) and
+ * `gate-log.jsonl` (audit record) never match this prefix and are never swept.
  */
-const SWEEPABLE = /^gate-(receipt|ask|limit|nonce)-/;
+const SWEEPABLE = /^gate-(receipt|ask|limit|nonce|typed)-/;
 const SWEEP_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function provisionGateSession(stateDir, sessionId) {

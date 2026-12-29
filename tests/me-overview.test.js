@@ -46,7 +46,7 @@ function fakeQuery(answers) {
 const EMPTY = [];
 const baseAnswers = () => [
   ['AS inits_24h', [{ last_init_at: '2026-10-08T01:00:00Z', inits_24h: 3, inits_7d: 20 }]],
-  ['GROUP BY machine', [{ machine: 'TANK', api_host: 'fapa.welcometw.com', last_reported_at: '2026-10-08T00:00:00Z' }]],
+  ['GROUP BY machine', [{ machine: 'TANK', api_host: 'mind.example.com', last_reported_at: '2026-10-08T00:00:00Z' }]],
   ['LEFT JOIN hb ON', EMPTY],
   ["WHERE user_id = $1 AND event = 'iron_rule_compliance'", [
     { rule_code: 'IR-004', current: true, comply: 80, skip: 1, violate: 3 },
@@ -59,9 +59,9 @@ const baseAnswers = () => [
   ['AS orphan_count', [{ orphan_count: 2 }]],
   ['AS last_active_at', [
     { user_id: 1, name: 'Vin', last_active_at: '2026-10-08T02:00:00Z', sessions: 40, comply: 95, skip: 0, violate: 5 },
-    { user_id: 2, name: 'Eric', last_active_at: '2026-10-07T02:00:00Z', sessions: 12, comply: 6, skip: 2, violate: 2 },
-    { user_id: 3, name: 'Michelle', last_active_at: '2026-09-10T02:00:00Z', sessions: 0, comply: 0, skip: 0, violate: 0 },
-    { user_id: 4, name: 'Judy', last_active_at: '2026-10-06T02:00:00Z', sessions: 9, comply: 50, skip: 0, violate: 0 },
+    { user_id: 2, name: 'member-2', last_active_at: '2026-10-07T02:00:00Z', sessions: 12, comply: 6, skip: 2, violate: 2 },
+    { user_id: 3, name: 'member-3', last_active_at: '2026-09-10T02:00:00Z', sessions: 0, comply: 0, skip: 0, violate: 0 },
+    { user_id: 4, name: 'member-4', last_active_at: '2026-10-06T02:00:00Z', sessions: 9, comply: 50, skip: 0, violate: 0 },
   ]],
   // the whole team pooled, two windows: this week 161 comply, 13 missed; last week 198 / 2
   ['every member pooled', [
@@ -83,7 +83,7 @@ const baseAnswers = () => [
   ['FROM session_lessons', [{ count: 5, latest_at: '2026-10-08T01:00:00Z' }]],
   ['AS recent_tasks', [{ recent_tasks: 1, recent_bugs: 1 }]],
   ['FROM tasks', [{ id: 3, title: '重錄 6 張截圖', project: 'idaytour', done_at: '2026-10-06T01:00:00Z' }]],
-  ['FROM bug_reports', [{ id: 9, title: '收工面板讀不到日誌', reporter_name: 'Eric', updated_at: '2026-10-08T02:00:00Z' }]],
+  ['FROM bug_reports', [{ id: 9, title: '收工面板讀不到日誌', reporter_name: 'member-2', updated_at: '2026-10-08T02:00:00Z' }]],
   ['FROM memories', [
     { code: 'IR-007', title: '回我話要用白話中文', readable_by_caller: true },
     { code: 'IR-004', title: '開工先同步遠端', readable_by_caller: true },
@@ -95,7 +95,7 @@ const adminUser = { id: 1, role: 'admin' };
 const NOW = new Date('2026-10-08T03:00:00Z');
 const build = (u = user, answers = baseAnswers(), over = {}) => {
   const fq = fakeQuery(answers);
-  return buildOverview({ query: fq.query, user: u, rangeDays: 7, canonicalHost: 'fapa.welcometw.com', now: NOW, ...over })
+  return buildOverview({ query: fq.query, user: u, rangeDays: 7, canonicalHost: 'mind.example.com', now: NOW, ...over })
     .then((o) => ({ o, calls: fq.calls }));
 };
 
@@ -240,13 +240,13 @@ describe('buildOverview — 每個人用得怎樣', () => {
   it('an admin gets everyone, with the card\'s formula and counted-once sessions', async () => {
     const { o, calls } = await build(adminUser);
     assert.equal(o.team.length, 4);
-    const eric = o.team.find((p) => p.name === 'Eric');
-    assert.equal(eric.rate, 0.6);
-    assert.equal(eric.missed, 4);
-    assert.equal(eric.sessions, 12);
+    const member2 = o.team.find((p) => p.name === 'member-2');
+    assert.equal(member2.rate, 0.6);
+    assert.equal(member2.missed, 4);
+    assert.equal(member2.sessions, 12);
     assert.equal(o.team.find((p) => p.name === 'Vin').is_me, true);
-    assert.equal(o.team.find((p) => p.name === 'Michelle').inactive_14d, true);
-    assert.equal(o.team.find((p) => p.name === 'Judy').inactive_14d, false);
+    assert.equal(o.team.find((p) => p.name === 'member-3').inactive_14d, true);
+    assert.equal(o.team.find((p) => p.name === 'member-4').inactive_14d, false);
     const sql = calls.find((c) => c.sql.includes('AS last_active_at')).sql;
     assert.match(sql, /COUNT\(DISTINCT COALESCE\(a\.details->>'session_id', a\.id::text\)\)/);
     assert.match(sql, /NOT LIKE 'system_%'/, 'system-observed rows are not the AI\'s answer');
@@ -269,7 +269,7 @@ describe('buildOverview — 要你決定的事', () => {
     assert.deepEqual(d.handoffs.map((h) => [h.project, h.count]), [['idaytour', 1], ['ownmind', 3]]);
     assert.equal(d.lessons.count, 5);
     assert.equal(d.tasks[0].title, '重錄 6 張截圖');
-    assert.equal(d.bugs[0].reporter_name, 'Eric');
+    assert.equal(d.bugs[0].reporter_name, 'member-2');
     // waiting: 67 + 52 + 4 = 123 (a done card no longer waits for anyone, v1.33.0);
     // recent: 4 + 5 + 1 = 10
     assert.equal(d.hidden, 113);
@@ -306,7 +306,7 @@ describe('buildOverview — footer lights', () => {
     const a = baseAnswers();
     a[1] = ['GROUP BY machine', [
       { machine: 'LAPTOP-OLD-HOST', api_host: 'old-host.example.com', last_reported_at: '2026-10-08T00:00:00Z' },
-      { machine: 'TANK', api_host: 'fapa.welcometw.com', last_reported_at: '2026-10-08T00:00:00Z' },
+      { machine: 'TANK', api_host: 'mind.example.com', last_reported_at: '2026-10-08T00:00:00Z' },
     ]];
     const { o } = await build(user, a);
     assert.equal(o.lights.reporting.state, 'bad');
@@ -366,7 +366,7 @@ describe('the route', () => {
     const router = createOverviewRouter({
       query,
       auth: (req, _res, next) => { req.user = { id: 7, role: 'user' }; next(); },
-      canonicalUrl: () => 'https://fapa.welcometw.com/ownmind',
+      canonicalUrl: () => 'https://mind.example.com/ownmind',
       now: () => NOW,
     });
     const app = express();
@@ -434,11 +434,11 @@ const teamRules = {
 
 const team = [
   { user_id: 1, name: 'Vin', is_me: true, sessions: 40, rate: 0.95, last_active_at: '2026-10-08T02:00:00Z', inactive_14d: false },
-  { user_id: 2, name: 'Eric', is_me: false, sessions: 12, rate: 0.6, last_active_at: '2026-10-07T02:00:00Z', inactive_14d: false },
-  { user_id: 3, name: 'Michelle', is_me: false, sessions: 0, rate: null, last_active_at: '2026-09-10T02:00:00Z', inactive_14d: true },
-  { user_id: 4, name: 'Judy', is_me: false, sessions: 9, rate: 1, last_active_at: '2026-10-06T02:00:00Z', inactive_14d: false },
-  { user_id: 5, name: 'Kevin', is_me: false, sessions: 3, rate: null, last_active_at: '2026-10-06T02:00:00Z', inactive_14d: false },
-  { user_id: 6, name: 'Amy', is_me: false, sessions: 5, rate: 0.85, last_active_at: '2026-10-06T02:00:00Z', inactive_14d: false },
+  { user_id: 2, name: 'member-2', is_me: false, sessions: 12, rate: 0.6, last_active_at: '2026-10-07T02:00:00Z', inactive_14d: false },
+  { user_id: 3, name: 'member-3', is_me: false, sessions: 0, rate: null, last_active_at: '2026-09-10T02:00:00Z', inactive_14d: true },
+  { user_id: 4, name: 'member-4', is_me: false, sessions: 9, rate: 1, last_active_at: '2026-10-06T02:00:00Z', inactive_14d: false },
+  { user_id: 5, name: 'member-5', is_me: false, sessions: 3, rate: null, last_active_at: '2026-10-06T02:00:00Z', inactive_14d: false },
+  { user_id: 6, name: 'member-6', is_me: false, sessions: 5, rate: 0.85, last_active_at: '2026-10-06T02:00:00Z', inactive_14d: false },
 ];
 
 describe('periodWords', () => {
@@ -452,7 +452,7 @@ describe('headlineVm — one sentence about the period', () => {
   it('names a falling rate and the teammates worth a word', () => {
     const h = headlineVm(overview({ team }), t);
     assert.equal(h.title, '這週有 3 件事要你看');
-    assert.equal(h.detail, 'AI 守規矩比上週差；Michelle 兩週沒用了；Eric 常忘規矩');
+    assert.equal(h.detail, 'AI 守規矩比上週差；member-3 兩週沒用了；member-2 常忘規矩');
   });
 
   it('an admin reads the team\'s numbers, not their own', () => {
@@ -492,10 +492,10 @@ describe('headlineVm — one sentence about the period', () => {
 
   it('someone who never started is not "two weeks without it"', () => {
     const o = overview({ rules: {}, team: [
-      { user_id: 3, name: 'Michelle', sessions: 0, rate: null, inactive_14d: true, last_active_at: '2026-09-10T02:00:00Z' },
+      { user_id: 3, name: 'member-3', sessions: 0, rate: null, inactive_14d: true, last_active_at: '2026-09-10T02:00:00Z' },
       { user_id: 8, name: 'New', sessions: 0, rate: null, inactive_14d: true, last_active_at: null },
     ] });
-    assert.equal(headlineVm(o, t).detail, 'Michelle 兩週沒用了；New 還沒開始用');
+    assert.equal(headlineVm(o, t).detail, 'member-3 兩週沒用了；New 還沒開始用');
   });
 
   it('a computer on the old host is named in the headline too', () => {
@@ -583,18 +583,18 @@ describe('teamVm — who uses it well, who does not', () => {
   it('one plain verdict each, problems first', () => {
     const rows = teamVm(overview({ team }), t);
     assert.deepEqual(rows.map((r) => [r.rawName, r.verdict, r.tone]), [
-      ['Michelle', '兩週沒用，要問一下', 'danger'],
-      ['Eric', '常忘規矩，可以聊聊', 'warning'],
+      ['member-3', '兩週沒用，要問一下', 'danger'],
+      ['member-2', '常忘規矩，可以聊聊', 'warning'],
       ['Vin', '用最多，表現好', 'success'],
-      ['Judy', '守最好', 'success'],
-      ['Amy', '正常', 'muted'],
-      ['Kevin', 'AI 沒交成績，看不出來', 'muted'],
+      ['member-4', '守最好', 'success'],
+      ['member-6', '正常', 'muted'],
+      ['member-5', 'AI 沒交成績，看不出來', 'muted'],
     ]);
     const vin = rows.find((r) => r.rawName === 'Vin');
     assert.equal(vin.name, 'Vin（你）');
     assert.equal(vin.rate, '95%');
     assert.equal(vin.sessions, '40 次');
-    assert.equal(rows.find((r) => r.rawName === 'Kevin').rate, '沒有資料');
+    assert.equal(rows.find((r) => r.rawName === 'member-5').rate, '沒有資料');
   });
 
   it('the busiest person is not praised when they often forget', () => {
@@ -624,13 +624,13 @@ describe('decisionsVm — at most five, one sentence each', () => {
       ],
       lessons: { count: 5, latest_at: '2026-10-08T01:00:00Z' },
       tasks: [{ id: 3, title: '重錄截圖', done_at: '2026-10-06T01:00:00Z' }], tasks_count: 1,
-      bugs: [{ id: 9, title: '收工面板讀不到日誌', reporter_name: 'Eric', updated_at: '2026-10-08T02:00:00Z' }], bugs_count: 1,
+      bugs: [{ id: 9, title: '收工面板讀不到日誌', reporter_name: 'member-2', updated_at: '2026-10-08T02:00:00Z' }], bugs_count: 1,
       hidden: 114,
     } });
     const d = decisionsVm(o, t);
     assert.equal(d.count, 5);
     assert.deepEqual(d.items.map((x) => [x.text, x.to]), [
-      ['Eric 回報一個問題：收工面板讀不到日誌', '/inbox/bugs'],
+      ['member-2 回報一個問題：收工面板讀不到日誌', '/inbox/bugs'],
       ['AI 學到 5 件新事，要不要記住？', '/inbox/lessons'],
       ['idaytour 有一份沒做完的工作，要接著做嗎？', '/inbox/handoffs'],
       ['AI 做完了「重錄截圖」，要你看一下做得對不對', '/inbox/tasks'],

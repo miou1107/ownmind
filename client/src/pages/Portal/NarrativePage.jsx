@@ -404,7 +404,8 @@ export default function NarrativePage() {
             )}
           </Section>
 
-          <Section n={10} title={t('narrative.s.project_friction')}>
+          {/* The rest of the page is the team's; for a member this part is drawn from their own notes. */}
+          <Section n={10} title={t(sections.project_friction_scope === 'own' ? 'narrative.s.project_friction_own' : 'narrative.s.project_friction')}>
             <ProjectFriction friction={insights?.project_friction} note={insightNote} />
           </Section>
 

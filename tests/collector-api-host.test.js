@@ -42,12 +42,12 @@ describe('db/031 — the column', () => {
 
 describe('apiHostOf', () => {
   it('keeps the host and drops scheme, port, path, query and credentials', () => {
-    assert.equal(apiHostOf('https://fapa.welcometw.com/ownmind'), 'fapa.welcometw.com');
+    assert.equal(apiHostOf('https://mind.example.com/ownmind'), 'mind.example.com');
     assert.equal(apiHostOf('https://user:secret@old-host.example.com:8443/ownmind/?key=abc'), 'old-host.example.com');
     assert.equal(apiHostOf('http://localhost:3000'), 'localhost');
   });
   it('lower-cases, so the server compares like with like', () => {
-    assert.equal(apiHostOf('https://FAPA.WelcomeTW.com/ownmind'), 'fapa.welcometw.com');
+    assert.equal(apiHostOf('https://MIND.Example.com/ownmind'), 'mind.example.com');
   });
   it('yields null for anything that is not an address', () => {
     assert.equal(apiHostOf(''), null);
@@ -86,10 +86,10 @@ describe('every heartbeat the scanner posts carries api_host', () => {
   it('reportCollectorState — the failure path — carries it too', async () => {
     const { calls, fetchFn } = captureFetch();
     await reportCollectorState(
-      { apiUrl: 'https://fapa.welcometw.com/ownmind', apiKey: 'k', fetchFn },
+      { apiUrl: 'https://mind.example.com/ownmind', apiKey: 'k', fetchFn },
       { tool: 'codex', reason: 'adapter_error', scannerVersion: '1.32.0', machine: 'M' }
     );
-    assert.equal(calls[0].body.heartbeat.api_host, 'fapa.welcometw.com');
+    assert.equal(calls[0].body.heartbeat.api_host, 'mind.example.com');
   });
 
   it('never sends the key, even when the address carries it', async () => {
@@ -108,7 +108,7 @@ describe('every heartbeat the scanner posts carries api_host', () => {
 
 describe('normaliseApiHost', () => {
   it('accepts a host name and lower-cases it', () => {
-    assert.equal(normaliseApiHost('Fapa.WelcomeTW.com'), 'fapa.welcometw.com');
+    assert.equal(normaliseApiHost('Mind.Example.com'), 'mind.example.com');
     assert.equal(normaliseApiHost('  old-host.example.com '), 'old-host.example.com');
     assert.equal(normaliseApiHost('localhost'), 'localhost');
   });
@@ -193,7 +193,7 @@ const row = (user_id, machine, api_host, over = {}) => ({
 
 describe('canonicalHostOf', () => {
   it('reads the host out of CANONICAL_URL', () => {
-    assert.equal(canonicalHostOf('https://fapa.welcometw.com/ownmind'), 'fapa.welcometw.com');
+    assert.equal(canonicalHostOf('https://mind.example.com/ownmind'), 'mind.example.com');
   });
   it('is null when the variable is unset or not an address', () => {
     assert.equal(canonicalHostOf(''), null);
@@ -205,12 +205,12 @@ describe('canonicalHostOf', () => {
 describe('loadClients — on_old_host', () => {
   const query = async () => ({ rows: [
     row(1, 'LAPTOP-OLD-HOST', 'old-host.example.com'),
-    row(2, 'TANK', 'fapa.welcometw.com'),
+    row(2, 'TANK', 'mind.example.com'),
     row(3, 'OLD-MAC', null)
   ] });
 
   it('flags the computer whose host is not the canonical one, and only that one', async () => {
-    const data = await loadClients({ query, serverVersion: '1.32.0', now: new Date(), canonicalHost: 'fapa.welcometw.com' });
+    const data = await loadClients({ query, serverVersion: '1.32.0', now: new Date(), canonicalHost: 'mind.example.com' });
     const byId = new Map(data.users.map((u) => [u.user_id, u]));
     assert.equal(byId.get(1).clients[0].api_host, 'old-host.example.com');
     assert.equal(byId.get(1).clients[0].on_old_host, true);
@@ -232,7 +232,7 @@ describe('loadClients — on_old_host', () => {
   it('the router reads CANONICAL_URL per request', async () => {
     const router = createAdminClientsRouter({
       query, adminAuth: (req, _res, next) => { req.user = { id: 1, role: 'admin' }; next(); },
-      serverVersion: '1.32.0', canonicalUrl: () => 'https://fapa.welcometw.com/ownmind'
+      serverVersion: '1.32.0', canonicalUrl: () => 'https://mind.example.com/ownmind'
     });
     const app = express();
     app.use('/api/usage/admin/clients', router);
@@ -268,8 +268,8 @@ describe('groupClientsByMachine — api_host', () => {
   });
 
   it('takes the host from whichever tool reported it', () => {
-    const [g] = groupClientsByMachine([c({ tool: 'codex' }), c({ tool: 'claude-code', api_host: 'fapa.welcometw.com' })]);
-    assert.equal(g.api_host, 'fapa.welcometw.com');
+    const [g] = groupClientsByMachine([c({ tool: 'codex' }), c({ tool: 'claude-code', api_host: 'mind.example.com' })]);
+    assert.equal(g.api_host, 'mind.example.com');
     assert.equal(g.on_old_host, false);
   });
 

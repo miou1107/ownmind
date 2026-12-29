@@ -53,6 +53,43 @@ async function gateNotice(key, fallback) {
   }
 }
 
+/**
+ * v1.33.26: what may have to do with the public repository of OwnMind itself, told from the text alone,
+ * so that every other command loads nothing. hooks/lib/public-check-command.js decides.
+ */
+const MAY_GO_PUBLIC = /(?:^|[^\w.-])gh(?:\.exe)?["']?\s|--no-verify|hookspath|ownmind-public-check/i;
+const NOT_CHECKED_LINE =
+  "[OwnMind] 🔴 OwnMind could not finish checking what would become public, so it did not let it go to GitHub: ";
+
+/**
+ * Whether the command may write to that repository, for when nothing of the check could be loaded and
+ * this file is on its own. Coarse on purpose, and it leaves the rest of the machine alone.
+ */
+function mayWriteToOwnMind(command, cwd) {
+  const posts = [...command.matchAll(/(?:^|[^\w.-])gh(?:\.exe)?["']?\s+\w+\s+(\w+)/g)].map(([, verb]) => verb);
+  if (posts.length && posts.every((verb) => /^(?:view|list|status|checks|diff|checkout|download)$/.test(verb))) return false;
+  const name = /miou1107[\\/:]ownmind\b/i;
+  if (name.test(command)) return true;
+  try {
+    return name.test(execSync('git remote -v', { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+  } catch {
+    return false;
+  }
+}
+
+/** The check in front of the public repository. @returns {Promise<{ userLine: string, reason: string }|null>} */
+async function beforeGoingPublic({ command, startsIn, transcriptPath }) {
+  const cwd = startsIn || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  try {
+    const { beforeCommand } = await import('./lib/public-check-command.js');
+    return await beforeCommand({ command, transcriptPath, cwd, stateDir: path.join(HOME, '.ownmind', 'state') });
+  } catch (err) {
+    if (!mayWriteToOwnMind(command, cwd)) return null;
+    const userLine = `${NOT_CHECKED_LINE}${err?.message || err}`;
+    return { userLine, reason: `${userLine}\nThe command did not run. Update OwnMind on this computer, then try again.` };
+  }
+}
+
 const HOME = os.homedir();
 const CACHE_FILE = path.join(HOME, '.ownmind', 'cache', 'iron_rules.json');
 const VERSION = getClientVersion();
@@ -84,6 +121,40 @@ function inOwnMindCheckout() {
 }
 
 /**
+ * v1.31.5: the release check in front of a tag.
+ *
+ * Both modules are loaded here rather than at the top so a hooks folder missing them still runs
+ * everything else; a failure to load or run them is said out loud, because a release check that
+ * silently did not run looks exactly like one that passed. The server half fails open inside
+ * runReleaseCheck, and neither half needs credentials to give an answer.
+ *
+ * @returns {Promise<{ denied?: string, lines: string[] }>} `denied` is the whole output of the
+ *   hook when the tag may not go out; `lines` is what the AI is told when it may.
+ */
+async function checkRelease(command) {
+  try {
+    const { isReleaseCommand } = await import('../shared/release-git.js');
+    if (!isReleaseCommand(command)) return { lines: [] };
+    let credentials = {};
+    try { credentials = readCredentials(); } catch { /* git answers the half that blocks */ }
+    const { runReleaseCheck, releaseEnvelope } = await import('./lib/release-check.js');
+    const result = await runReleaseCheck({
+      apiKey: credentials.apiKey || '',
+      apiUrl: credentials.apiUrl || '',
+      command,
+      cwd: process.env.CLAUDE_PROJECT_DIR || process.cwd(),
+    });
+    if (result.blocking.length > 0) return { denied: releaseEnvelope(VERSION, result), lines: [] };
+    return {
+      lines: [`[OwnMind v${VERSION}] Release check`, ...result.lines,
+        'Show the "For you to read" part to the user, in their language, before the tag goes out.', ''],
+    };
+  } catch (err) {
+    return { lines: [`[OwnMind v${VERSION}] Release check could not run (${err?.message || 'error'}); this tag was not checked.`] };
+  }
+}
+
+/**
  * The trigger this invocation resolved to, or null if it never got that far.
  *
  * #112 — the catch at the bottom of this file used to exit 0 with empty stdout for anything
@@ -109,6 +180,8 @@ async function main() {
   let command = '';
   let toolName = '';
   let sessionId = '';
+  let transcriptPath;
+  let startsIn = '';
   try {
     // v1.26.90: Claude Code sends { tool_name, tool_input: { command } } — reading a
     // top-level .command yielded undefined on every platform, so this hook exited at the
@@ -120,6 +193,10 @@ async function main() {
     command = typeof raw === 'string' ? raw : '';
     toolName = typeof p.tool_name === 'string' ? p.tool_name : '';
     sessionId = typeof p.session_id === 'string' ? p.session_id : '';
+    // A helper agent runs under the session of whoever started it, and gets the path of that
+    // conversation. What a person typed there was said to somebody else.
+    if (typeof p.transcript_path === 'string' && !p.agent_id) transcriptPath = p.transcript_path;
+    if (typeof p.cwd === 'string') startsIn = p.cwd;
   } catch {}
 
   // v1.26.92: a file-editing tool carries no command, so this used to exit here — which is
@@ -138,6 +215,26 @@ async function main() {
   // this line already swallows its own errors, so by the time anything can throw on the way
   // to the edit guard, this holds the answer. See the catch at the bottom of the file.
   resolvedTrigger = trigger;
+
+  // Ahead of the gate and of every way out below it: a release somebody agreed to, or a computer
+  // without rules, still may not put a password on GitHub.
+  if (command && MAY_GO_PUBLIC.test(command)) {
+    const denied = await beforeGoingPublic({ command, startsIn, transcriptPath });
+    if (denied) {
+      // DENY ENVELOPE: see tests/hook-deny-envelope.test.js.
+      console.log(JSON.stringify({
+        decision: 'block',
+        reason: denied.reason,
+        systemMessage: denied.userLine,
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'deny',
+          permissionDecisionReason: denied.reason,
+        },
+      }));
+      process.exit(0);
+    }
+  }
 
   // --- P1 action gate (v1.26.172) ---
   //
@@ -168,7 +265,11 @@ async function main() {
         ensureNonce(stateDir, sid);
       } catch { /* evaluateGate reports the degradation itself */ }
 
-      const gate = evaluateGate({ command, guards: bundle.guards, stateDir, sessionId: sid });
+      const gate = evaluateGate({
+        command, guards: bundle.guards, stateDir, sessionId: sid, transcriptPath,
+        // Nothing here to go by, and the gate works out where it is itself, without throwing.
+        cwd: startsIn || process.env.CLAUDE_PROJECT_DIR || undefined,
+      });
       if (gate.action === 'block') {
         // DENY ENVELOPE — both field pairs, or the block loses its words. Inlined rather
         // than imported for the same reason gateNotice() is: a block must not be reachable
@@ -196,7 +297,15 @@ async function main() {
         gate.degraded ? await gateNotice('gate.degraded', DEGRADED_LINE) : '',
       ].filter(Boolean);
       if (allowLines.length) {
-        console.log(JSON.stringify({ systemMessage: allowLines.join('\n') }));
+        // Having something to say ends the hook here, so what stands in front of every tag runs
+        // here as well: a release somebody agreed to can still be one that would go out stale.
+        const { denied, lines } = await checkRelease(command);
+        console.log(denied || JSON.stringify({
+          systemMessage: allowLines.join('\n'),
+          ...(lines.length && {
+            hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: lines.join('\n') },
+          }),
+        }));
         process.exit(0);
       }
       // plain allow: fall through to the reminder flow in silence
@@ -276,28 +385,13 @@ async function main() {
     process.exit(0);
   }
 
-  // v1.31.5: the release check in front of a tag, ahead of the credential exit and of the
-  // rule fetch below, on purpose: the one check that blocks (the branch is behind its base)
-  // is answered by git alone, and a machine with no key or a server that does not answer
-  // must still get it. The server half fails open inside runReleaseCheck. Both modules are
-  // loaded here rather than at the top so a hooks folder missing them still runs everything
-  // else; a failure to load or run them is said out loud, because a release check that
-  // silently did not run looks exactly like one that passed.
-  const releaseLines = [];
-  try {
-    const { isReleaseCommand } = await import('../shared/release-git.js');
-    if (isReleaseCommand(command)) {
-      const { runReleaseCheck, releaseEnvelope } = await import('./lib/release-check.js');
-      const result = await runReleaseCheck({ apiKey, apiUrl, cwd: process.env.CLAUDE_PROJECT_DIR || process.cwd() });
-      if (result.blocking.length > 0) {
-        console.log(releaseEnvelope(VERSION, result));
-        process.exit(0);
-      }
-      releaseLines.push(`[OwnMind v${VERSION}] Release check`, ...result.lines,
-        'Show the "For you to read" part to the user, in their language, before the tag goes out.', '');
-    }
-  } catch (err) {
-    releaseLines.push(`[OwnMind v${VERSION}] Release check could not run (${err?.message || 'error'}); this tag was not checked.`);
+  // v1.31.5: ahead of the credential exit and of the rule fetch below, on purpose: the one check
+  // that blocks (the branch is behind its base) is answered by git alone, and a machine with no
+  // key or a server that does not answer must still get it.
+  const { denied, lines: releaseLines } = await checkRelease(command);
+  if (denied) {
+    console.log(denied);
+    process.exit(0);
   }
   // Without a key, only the deny above speaks: a machine with no OwnMind account keeps the
   // everyday silence of this hook, and the git-only report is not worth breaking it for.

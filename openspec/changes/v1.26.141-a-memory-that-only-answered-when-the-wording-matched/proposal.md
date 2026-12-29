@@ -24,7 +24,7 @@ Measured 2026-08-11 against production:
 ownmind_get({ type: 'standard_detail', parent_id: 869 })  ->  { "data": [] }
 ```
 
-Memory 869 is `[團隊] 發布網頁到 pages.fontrip.com`, added the same morning. Its text lives on
+Memory 869 is `[團隊] 發布網頁到 pages.example.com`, added the same morning. Its text lives on
 its own record; it has no child fragments, so the one documented lookup returns an empty list
 for exactly the standard being asked about. `ownmind_search("發 pages")` returns it as the
 first row.
@@ -53,7 +53,7 @@ The consequence is a system that works on lexical luck:
 
 | the user says | what happens |
 |---|---|
-| 「發 pages」 | matches the title 「發布網頁到 pages.fontrip.com」 → looked up |
+| 「發 pages」 | matches the title 「發布網頁到 pages.example.com」 → looked up |
 | 「公司 pages」 | matches nothing → not looked up, and the assistant improvises |
 
 ### The sharper case, reported the same day
@@ -136,7 +136,7 @@ calling the endpoint. Measured against production:
 
 | query | first row |
 |---|---|
-| `[團隊] 發布網頁到 pages.fontrip.com` | **#869**, the standard itself |
+| `[團隊] 發布網頁到 pages.example.com` | **#869**, the standard itself |
 | `公司 pages` | **#869** |
 | `legacy-server.example` | #653, **#745** (the server memory), #702, #632 |
 

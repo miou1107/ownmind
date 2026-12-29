@@ -34,7 +34,7 @@ const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const withStandards = (extra = {}) => renderSessionContext(
   {
     server_version: '1.26.141',
-    team_standards_digest: '[團隊] 發布網頁到 pages.fontrip.com\n[團隊] 開工先同步遠端',
+    team_standards_digest: '[團隊] 發布網頁到 pages.example.com\n[團隊] 開工先同步遠端',
     iron_rules_digest: 'IR-001: something',
     ...extra,
   },

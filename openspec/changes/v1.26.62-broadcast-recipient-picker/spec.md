@@ -12,10 +12,10 @@ The module holds no React and no network code, so it is testable on its own.
 
 ### Scenario: typing narrows on either field
 
-- **GIVEN** users `[{id:1,name:'Vin',email:'vincent@fontrip.com'}, {id:4,name:'member-jo',email:'member-jo@example.com'}]`
+- **GIVEN** users `[{id:1,name:'Vin',email:'vin@example.com'}, {id:4,name:'member-jo',email:'member-jo@example.com'}]`
 - **WHEN** `filterMembers(users, 'jo', [])` is called
 - **THEN** the result is the member-jo row only
-- **AND** `filterMembers(users, 'VINCENT@', [])` also returns the Vin row, because the
+- **AND** `filterMembers(users, 'VIN@', [])` also returns the Vin row, because the
   match is case-insensitive and covers email
 
 ### Scenario: already-selected members drop out of the suggestions

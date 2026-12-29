@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The platforms that get a veto. node 20 is what the Dockerfile runs in production;
-  # node 24 is what the dev machine runs, and it catches "only breaks on newer node".
+  # The platforms that get a veto. node 24 is what the Dockerfile runs in production;
+  # node 20 is the oldest version the hooks and the MCP support on people's own machines.
   #
   # Windows joined this matrix on 2026-08-16. It ran as a separate non-blocking job from
   # 2026-08-13, was red on every single run in between, and every release in that window
