@@ -56,8 +56,8 @@ describe('detectSecretLike — regex rules', () => {
   });
 
   // v1.19.10: OwnMind reserved key prefix
-  it('OwnMind reserved key vin-ownmind-admin-2026 hit (incident literal)', () => {
-    const r = detectSecretLike('vin-ownmind-admin-2026');
+  it('OwnMind reserved key with the vin- prefix hit (the shape seen in the incident)', () => {
+    const r = detectSecretLike(['vin', 'ownmind', 'admin', 'sample'].join('-'));
     assert.equal(r.detected, true);
     assert.equal(r.rule, 'regex:ownmind_predefined_key');
   });
