@@ -38,7 +38,9 @@ reach them.
    characters) live, outside the cached init, and the context tells the AI to tell the person
    each result in their language and then call the new `ownmind_task_result_seen({ id })`
    (`PUT /api/tasks/:id/result-seen`). Until it does, every conversation in that project lists
-   it again.
+   it again. The block goes first and stays within 1,900 characters: Claude Code shows the AI
+   only the first 2,000 of a context longer than 10,000, which an account with many rules
+   always has.
 5. **DaaS only, for the trial: the AI writes the card itself.** When the session's project is
    `daas`, `ownmind_task_create`'s description gains one sentence: when the AI's reply says
    something can only be checked after a later time, it writes a card with `not_before` then,
