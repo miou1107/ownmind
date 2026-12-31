@@ -361,6 +361,38 @@ async function main() {
     }
   } catch { /* fail open, like every other check here */ }
 
+  // === Later-check record (issue #242, part 2, second half) ===
+  //
+  // A reply that says something can only be checked after a later time, and whether the turn
+  // left a card or a schedule for it: written down only, during the trial (hooks/lib/
+  // later-check-step.js). Before the stop_hook_active return, like the evidence check: a
+  // correction written after a pushback is often "only after 1/5"; the step keeps one line per
+  // sentence and message. Not when OwnMind is off for this conversation: complianceTranscript is
+  // null then. The project is read the way the MCP reads it (CLAUDE_PROJECT_DIR, then
+  // OWNMIND_PROJECT_DIR), so the tool description and this record agree; outside a trial project
+  // nothing more is loaded or read.
+  if (complianceTranscript) {
+    try {
+      const [{ isLaterCheckProject }, { resolveProjectName }] = await Promise.all([
+        import('../shared/later-check.js'), import('../shared/helpers.js'),
+      ]);
+      const project = resolveProjectName({
+        CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR,
+        OWNMIND_PROJECT_DIR: process.env.OWNMIND_PROJECT_DIR || payload.cwd,
+      });
+      if (isLaterCheckProject(project)) {
+        const { runLaterCheck } = await import('./lib/later-check-step.js');
+        runLaterCheck({
+          payload,
+          transcriptPath: sanitizeTranscriptPath(payload.transcript_path),
+          assistantText: complianceTranscript.lastAssistantText,
+          project,
+          secrets: [readCredentials().apiKey],
+        });
+      }
+    } catch { /* fail open: a record is never worth the reply */ }
+  }
+
   // stop_hook_active=true means this Stop was triggered by a previous hook block →
   // exit immediately to avoid an infinite loop (Claude Code Stop hook spec).
   // v1.19.3: also guarantees the Stop during Claude rewrite isn't counted again.

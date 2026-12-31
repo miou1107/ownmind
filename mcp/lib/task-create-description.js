@@ -7,11 +7,14 @@
  * resolveProjectName). Anywhere else the description is exactly what it was.
  *
  * Probabilistic, declared as such (CLAUDE.md, inference 2): a description raises the odds the
- * AI writes the card; the check that a reply naming a later check was followed by one comes in
- * the next PR (log only during the trial).
+ * AI writes the card. Whether a reply naming a later check was followed by one is written down
+ * at the end of each turn (shared/later-check.js, hooks/lib/later-check-step.js; log only during
+ * the trial). Both read the one list of trial projects, kept in shared/later-check.js.
  */
 
-export const LATER_CHECK_PROJECTS = Object.freeze(['daas']);
+import { LATER_CHECK_PROJECTS } from '../../shared/later-check.js';
+
+export { LATER_CHECK_PROJECTS };
 
 export const LATER_CHECK_SENTENCE = 'In this project: when your reply tells the person that something can only be checked '
   + 'after a later time (a run whose results land then, a figure that needs days to settle), '
