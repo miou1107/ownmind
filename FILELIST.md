@@ -1,6 +1,12 @@
 # OwnMind 檔案結構
 
-## 未發版（2026-12-31，排程該做的任務卡過了時間還沒做完，對話開場會標出來；記下原對話成功時也留一行紀錄，issue #242）
+## v1.33.29 修改（2026-12-31，排程該做的任務卡過了時間還沒做完，下次開對話時 AI 會告訴你；名稱裡有 task、disk 時，不再誤認成金鑰）
+
+package.json, package-lock.json                          — version 1.33.29
+README.md, docs/README.zh-TW.md, docs/README.ja.md       — current version v1.33.29
+mcp/package-lock.json                                    — hono 4.13.28 (#258)
+
+### 過時的任務卡會標出來；記下原對話成功時也留一行紀錄（#262）
 
 shared/task-body.js                                      — OVERDUE_AFTER_HOURS = 2
 src/routes/tasks.js                                      — overdue(): an open `auto` card OVERDUE_AFTER_HOURS past its not_before, by the database clock; every list carries `overdue` and `opened_by_me`
@@ -15,7 +21,16 @@ tests/task-not-before-real-db.test.js                    — overdue by the data
 tests/task-origin.test.js                                — a recorded origin logs the card's id and nothing of the conversation, folder or machine
 openspec/changes/overdue-auto-cards/ (new)               — proposal and tasks
 
-## 未發版（2026-12-31，名稱裡有 task、disk 這類英文字時，不會再誤認成金鑰）
+### 在 DaaS 對話裡，記下 AI 說之後再驗時有沒有建任務卡（#260）
+
+shared/later-check.js (new)                              — pure: findLaterChecks (a later time paired with a check in the same clause or after it, Chinese and English; code, quotations, table rows, links, questions, headings, conditions, things already done and things that have been true for a while are not; at most five), coverOf (card-this-turn / card-earlier / card-named / schedule / schedule-named / card-no-time / missed / unknown; a card counts when task_create, task_reschedule or task_drop carried not_before or retry_at and did not fail), LATER_CHECK_PROJECTS (moved here)
+hooks/lib/later-check-step.js (new)                      — runLaterCheck: trial projects and attended runs only; redacts the whole reply before looking at it; one line per reply that named a later check in ~/.ownmind/logs/later-check.jsonl (rotated at 1MB), after_pushback when the reply came after a pushback; a sentence already recorded for the same user message is not recorded again (marks in ~/.ownmind/state/later-check, swept after two days); reads the transcript only when a sentence was found; never sends anything back
+hooks/ownmind-reply-lint.js                              — runs the later-check record after the evidence check and before the stop_hook_active return; finds the project from CLAUDE_PROJECT_DIR, then OWNMIND_PROJECT_DIR, then the payload's cwd, and reads the credentials only for a trial project; not when OwnMind is off for the conversation
+mcp/lib/task-create-description.js                       — LATER_CHECK_PROJECTS re-exported from shared/later-check.js
+tests/later-check.test.js, later-check-step.test.js (new) — later checks and the false alarms found in the requester's replies, each cover, the record, the hook end to end
+openspec/changes/later-check/ (new)                      — proposal and tasks
+
+### 名稱裡有 task、disk 這類英文字時，不會再誤認成金鑰（#261）
 
 shared/secret-detect.js                                  — NOT_IN_A_WORD: an `sk-` key does not start behind a letter, unless that letter closes something written as text (\n, \u003d, %3D, a terminal colour); used by both `sk-` rules (bug report 34)
 shared/public-check.js                                   — its own copy of that boundary is gone; the shared rule carries it

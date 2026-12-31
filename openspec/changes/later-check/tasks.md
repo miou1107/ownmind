@@ -1,0 +1,8 @@
+- [x] Failing tests first: later-check sentences and covers, the step's record, the hook end to end
+- [x] shared/later-check.js, hooks/lib/later-check-step.js
+- [x] hooks/ownmind-reply-lint.js runs the step after the evidence check
+- [x] LATER_CHECK_PROJECTS kept in one place, re-exported for the tool description
+- [x] The requester's DaaS replies replayed and read by hand (proposal, "Measured before release")
+- [x] CHANGELOG, FILELIST
+- [ ] Requester's trial: read later-check.jsonl after two weeks, count the false alarms
+- [ ] Maintainer decides whether the hook asks the AI to write the missing card
