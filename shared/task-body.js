@@ -34,6 +34,14 @@ export const CLAIM_TTL_HOURS = 24;
  */
 export const MAX_DEFERS = 3;
 
+/**
+ * Issue #242: an `auto` card still open this many hours after its `not_before` is marked
+ * `overdue`. The run meant for it did not finish it: refused, the machine was off, it handed the
+ * card back, or no run was scheduled. OwnMind cannot tell which, so the mark gives no reason.
+ * Two hours, the maintainer's choice: long enough for a run that fired late or ran long.
+ */
+export const OVERDUE_AFTER_HOURS = 2;
+
 function text(v) {
   return typeof v === 'string' ? v.trim() : '';
 }

@@ -13,7 +13,7 @@ import { hintsFromStandards, standardsFromPayload } from '../../shared/invocable
 import { bugReportNotificationLines } from './bug-report-notifications.js';
 import { missingSkillContextLines } from './missing-skills.js';
 import { t as translate } from './i18n.js';
-import { MAX_UNSEEN_RESULTS } from '../../shared/task-body.js';
+import { MAX_UNSEEN_RESULTS, OVERDUE_AFTER_HOURS } from '../../shared/task-body.js';
 
 /**
  * How much of one broadcast's body reaches the session, and what happens to the rest.
@@ -504,14 +504,29 @@ export function renderSessionContext(data, broadcasts, {
   if (d.tasks && Array.isArray(d.tasks.cards) && d.tasks.cards.length > 0) {
     lines.push('## Task cards (' + d.tasks.project + ')');
     let anyWaiting = false;
-    for (const c of d.tasks.cards) {
+    let anyOverdue = false;
+    // Issue #242: an overdue card first, whatever order the cards came in. Both sources mark
+    // only the person's own cards overdue.
+    const isOverdue = (c) => c.status === 'open' && c.overdue === true;
+    const cards = [...d.tasks.cards.filter(isOverdue), ...d.tasks.cards.filter((c) => !isOverdue(c))];
+    for (const c of cards) {
       const who = c.status === 'claimed' ? (c.holder === 'you' ? ' — claimed by you' : ' — claimed by ' + (c.holder || 'someone')) : '';
-      // Issue #242: a card waiting for its time, or handed to its owner after too many deferrals.
+      // Issue #242: a card past its time and not done, a card waiting for its time, or one
+      // handed to its owner after too many deferrals.
       let wait = '';
-      if (c.status === 'open' && c.not_before) { wait = ' — not before ' + localTimeWithOffset(c.not_before); anyWaiting = true; }
+      if (isOverdue(c)) {
+        wait = ' — overdue: its time' + (c.not_before ? ' ' + localTimeWithOffset(c.not_before) : '') + ' has passed and it is not done';
+        anyOverdue = true;
+      } else if (c.status === 'open' && c.not_before) { wait = ' — not before ' + localTimeWithOffset(c.not_before); anyWaiting = true; }
       else if (c.status === 'open' && c.needs_owner === true) wait = ' — deferred too many times, waits for its owner';
       lines.push('- #' + c.id + who + wait + ' — ' + (c.title || ''));
     }
+    // Why it was not done is not known (refused, the machine was off, handed back, never
+    // scheduled), so the line says what to do rather than guess at a cause.
+    if (anyOverdue) lines.push('A card marked "overdue" is one this person opened for a scheduled run, and it is still open '
+      + OVERDUE_AFTER_HOURS + ' or more hours after its time. '
+      + 'In a scheduled or unattended run (nobody is reading this conversation), say nothing about it. '
+      + 'Otherwise tell the person first, and ask whether to do it now in this conversation.');
     if (anyWaiting) lines.push('A card marked "not before" cannot be claimed before that time.');
     // v1.33.0: done closes the card — there is no 審過 step any more — so done needs the
     // proof a reviewer would have asked for.
