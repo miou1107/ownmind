@@ -1,6 +1,6 @@
 # OwnMind 檔案結構
 
-## 未發版修改（2026-12-31，手動升級 OwnMind 時會更新所有項目，缺了任何一項就不會顯示升級成功）
+## v1.33.30 新增與修改（2026-12-31，手動升級 OwnMind 時會更新所有項目，缺了任何一項就不會顯示升級成功）
 
 install.sh, install.ps1                                  — run scripts/update.sh / update.ps1 once near the end (OWNMIND_SYNC_FROM_INSTALLER=1), then the artifact check; install.ps1 now runs that check too and exits 2 with ERROR:install_incomplete when a part is missing, and loads report-error.ps1 into the script itself, so its failure reports are sent
 scripts/update.sh, scripts/update.ps1                    — no update_started beacon and no second self-check when an installer runs them (OWNMIND_SYNC_FROM_INSTALLER)
