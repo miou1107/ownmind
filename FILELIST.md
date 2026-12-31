@@ -9,6 +9,13 @@ mcp/lib/task-create-description.js                       — LATER_CHECK_PROJECT
 tests/later-check.test.js, later-check-step.test.js (new) — later checks and the false alarms found in the requester's replies, each cover, the record, the hook end to end
 openspec/changes/later-check/ (new)                      — proposal and tasks
 
+## 未發版（2026-12-31，名稱裡有 task、disk 這類英文字時，不會再誤認成金鑰）
+
+shared/secret-detect.js                                  — NOT_IN_A_WORD: an `sk-` key does not start behind a letter, unless that letter closes something written as text (\n, \u003d, %3D, a terminal colour); used by both `sk-` rules (bug report 34)
+shared/public-check.js                                   — its own copy of that boundary is gone; the shared rule carries it
+tests/secret-word-ending-in-sk.test.js (new)             — names that hold `task-` or `disk-` are stored, committed and left readable; a real key is still caught after each of 23 things that can stand in front of it
+tests/pre-commit-secret-baseline.test.js                 — a file that mentions such a name commits
+
 ## v1.33.28 修改（2026-12-31，AI 的結論跟查到的結果對不上時，要求 AI 回去查；更新兩個有高風險漏洞的套件）
 
 package.json, package-lock.json                          — version 1.33.28; js-yaml ^4.3.3
