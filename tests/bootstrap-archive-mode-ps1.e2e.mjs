@@ -507,6 +507,26 @@ test('bare Windows: the REAL install.ps1 on the server\'s own archive and nodejs
       `the SessionStart hook must run the private node.exe by its full path: ${sessionStart.join(' | ')}`);
     const claudeJson = JSON.parse(readTrim(path.join(win.home, '.claude.json')));
     assert.ok(claudeJson.mcpServers?.ownmind, '~/.claude.json has no mcpServers.ownmind');
+    // Bug report #35: these came from the daily sync alone, which the installer did not run.
+    for (const name of ['ownmind-memory', 'ownmind-upgrade', 'ownmind-consolidate']) {
+      assert.ok(fs.existsSync(path.join(win.home, '.claude', 'skills', name, 'SKILL.md')), `the ${name} skill was not installed`);
+    }
+    for (const pkg of ['js-yaml', 'node-machine-id']) {
+      assert.ok(fs.existsSync(path.join(dir, 'node_modules', pkg, 'package.json')), `${pkg} was not installed`);
+    }
+
+    // Already on the server's release, with parts missing: the manual upgrade must repair them.
+    const skill = path.join(win.home, '.claude', 'skills', 'ownmind-consolidate', 'SKILL.md');
+    const jsYaml = path.join(dir, 'node_modules', 'js-yaml');
+    fs.writeFileSync(skill, 'the previous version\n');
+    fs.rmSync(jsYaml, { recursive: true });
+    fs.rmSync(path.join(dir, 'node_modules', '.package-lock.json'), { force: true });
+    const again = await runBootstrap(win, { OWNMIND_SKIP_FIRST_LOAD_WATCH: '1', OWNMIND_NOTIFY_DRY_RUN: '1' }, []);
+    assert.match(again.out, /Already on the server's release/, again.out.slice(-6000));
+    assert.equal(again.status, 0, again.out.slice(-6000));
+    assert.match(again.out, /OK:done:Upgrade complete/);
+    assert.ok(fs.readFileSync(skill).equals(fs.readFileSync(path.join(dir, 'skills', 'ownmind-consolidate.md'))), 'the skill is still the older text');
+    assert.ok(fs.existsSync(path.join(jsYaml, 'package.json')), 'js-yaml was not repaired');
   } finally {
     clearInterval(optOut);
     fixture.real = null;

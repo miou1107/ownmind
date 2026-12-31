@@ -149,10 +149,9 @@ Send-InstallBeacon -Trigger 'install_started'
 # 注意：第一次安裝時 ~/.ownmind 還沒 clone 下來，helper 還不存在 — clone 完才能用。
 # 設一個本地 fallback 先擋著。
 function Report-Error { param($Kind, $Detail, $ContextFile = "") }
-function Maybe-LoadReportError {
-  $h = Join-Path $HOME '.ownmind\scripts\install-helpers\report-error.ps1'
-  if (Test-Path $h) { . $h }
-}
+# Dot-sourced where it is needed, never inside a function: there it would define Report-Error in
+# that function's scope only, and the stand-in above would keep answering.
+$ReportErrorHelper = Join-Path $HOME '.ownmind\scripts\install-helpers\report-error.ps1'
 
 # --- Node.js (>= v20; required by the scanner and the MCP server) ---
 # A machine with no usable node gets a private Node in ~/.ownmind/runtime, downloaded by
@@ -337,7 +336,7 @@ if ((Test-Path $OwnmindDir) -and ((Test-Path $ReleaseFile) -or (Test-Path (Join-
     git -C $OwnmindDir pull -q
   }
   if ($LASTEXITCODE -ne 0) {
-    Maybe-LoadReportError
+    if (Test-Path $ReportErrorHelper) { . $ReportErrorHelper }
     Report-Error -Kind "install_git_pull_failed" -Detail "更新 $OwnmindDir 失敗（更新到最新正式版，或舊版的 git pull）"
     Write-Host "ERROR:update_failed:Updating OwnMind failed. Run bootstrap or fix manually"
     Write-Host "FIX:retry_install:$(Get-OwnMindRetryCommand)"
@@ -379,7 +378,7 @@ if ((Test-Path $OwnmindDir) -and ((Test-Path $ReleaseFile) -or (Test-Path (Join-
 if ($NodeStepPending) {
   if (Test-Path $NodeHelper) { Invoke-NodeStep } else { $NodeStepPending = $false; Confirm-NodeVersion }
 }
-Maybe-LoadReportError
+if (Test-Path $ReportErrorHelper) { . $ReportErrorHelper }
 
 Write-Host "[INFO] Installing dependencies"
 Push-Location (Join-Path $OwnmindDir "mcp")
@@ -921,6 +920,35 @@ if (Test-Path $NoScannerFlag) {
   }
 }
 
+# --- Run the daily sync once (bug report #35) ---
+# Some parts are installed by scripts\update.ps1 alone: the ownmind-upgrade and
+# ownmind-consolidate skills and the root packages (js-yaml, node-machine-id). A manual upgrade
+# re-runs this installer and nothing else, so it reported success while those stayed at the
+# previous version, and the daily update then found no new release and left them there until the
+# next one. Running the same script keeps one copy of that work. The variable drops its two
+# reports, because this script sends its own. In a child process, as every other caller runs it:
+# it sets StrictMode and overwrites $HOME. A failure does not stop the install here; the artifact
+# check below names whatever is missing.
+$SyncScript = Join-Path $OwnmindDir 'scripts\update.ps1'
+$env:OWNMIND_SYNC_FROM_INSTALLER = '1'
+& powershell -NoProfile -ExecutionPolicy Bypass -File $SyncScript
+$SyncStatus = $LASTEXITCODE
+Remove-Item Env:OWNMIND_SYNC_FROM_INSTALLER -ErrorAction SilentlyContinue
+if ($SyncStatus -ne 0) {
+  Write-Host "[WARN] scripts\update.ps1 did not finish; the check below names anything missing" -ForegroundColor Yellow
+}
+
+# --- Did this run actually finish? The same list install.sh checks (install-artifacts.cjs). ---
+# --home is passed for the same reason as there: node resolves it from USERPROFILE, and the two
+# must agree on which tree was just written. stderr is left alone: merging it with 2>&1 under
+# Windows PowerShell 5.1 wraps each line in an ErrorRecord.
+$ArtifactCheck = Join-Path $OwnmindDir 'scripts\install-helpers\install-artifacts.cjs'
+$InstallIncomplete = $false
+if (Test-Path $ArtifactCheck) {
+  & node $ArtifactCheck --ownmind-dir $OwnmindDir --home $HOME
+  $InstallIncomplete = ($LASTEXITCODE -ne 0)
+}
+
 # v1.17.63: self-check 把所有元件真實狀態抓下來、寫 log + 上傳
 # 包 try/catch：若 user 的 $ErrorActionPreference=Stop，沒包會中斷後面的安裝完成訊息
 #
@@ -940,6 +968,16 @@ if (Test-Path $SelfCheckScript) {
   }
 } else {
   Write-Host "[WARN] self-check.cjs not found (stale upgrade?) - nothing below has been verified" -ForegroundColor Yellow
+}
+
+# Exit 2, as install.sh does: it ran to the end and is incomplete. interactive-upgrade.ps1 rolls
+# back on any other failure, and a rollback cannot create the missing parts.
+if ($InstallIncomplete) {
+  Report-Error -Kind "install_incomplete" -Detail "install.ps1 finished with parts missing or out of date; the self-check names them"
+  Write-Host "[FAIL] Installation did not complete." -ForegroundColor Red
+  Write-Host "ERROR:install_incomplete:Installation did not complete."
+  Write-Host "FIX:retry_install:$(Get-OwnMindRetryCommand)"
+  exit 2
 }
 
 Write-Host ""

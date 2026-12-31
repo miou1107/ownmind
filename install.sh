@@ -663,6 +663,7 @@ cp "$OWNMIND_DIR/skills/ownmind-memory.md" "$SKILL_DIR/SKILL.md"
 UPGRADE_SKILL_DIR="$HOME/.claude/skills/ownmind-upgrade"
 mkdir -p "$UPGRADE_SKILL_DIR"
 cp "$OWNMIND_DIR/skills/ownmind-upgrade.md" "$UPGRADE_SKILL_DIR/SKILL.md"
+# The daily sync near the end of this script installs every skill, these two among them.
 echo "[INFO] Installed ownmind-memory + ownmind-upgrade skills (Claude Code)"
 
 # v1.17.0 P7：升級規則片段分發到其他 AI 工具（偵測目錄存在才裝，跳過未裝的）
@@ -1372,6 +1373,16 @@ ANTIGRAVITY_EOF
 fi
 
 
+# --- Run the daily sync once (bug report #35) ---
+# Some parts are installed by scripts/update.sh alone: the consolidation skill and the root
+# packages (js-yaml, node-machine-id). A manual upgrade re-runs this installer and nothing else,
+# so it reported success while those stayed at the previous version, and the daily update then
+# found no new release and left them there until the next one. Running the same script keeps one
+# copy of that work. The variable drops its two reports, because this script sends its own.
+# A failure does not stop the install here; the artifact check below names whatever is missing.
+OWNMIND_SYNC_FROM_INSTALLER=1 bash "$OWNMIND_DIR/scripts/update.sh" \
+  || echo "[WARN] scripts/update.sh did not finish; the check below names anything missing"
+
 SELF_CHECK_SCRIPT="$OWNMIND_DIR/scripts/install-helpers/self-check.cjs"
 
 # --- v1.26.88: did this run actually finish? ---
@@ -1391,7 +1402,7 @@ if [ -f "$ARTIFACT_CHECK" ]; then
   # --home is passed explicitly. Every path this script writes derives from the shell's
   # $HOME, but node resolves os.homedir() from USERPROFILE on Windows and from the passwd
   # entry on POSIX. Under Git Bash those can differ (MSYS2 defaults HOME to /home/<user>),
-  # and a mismatch would report all six artifacts missing on a perfectly healthy install.
+  # and a mismatch would report every artifact missing on a perfectly healthy install.
   if artifact_result=$(node "$ARTIFACT_CHECK" --ownmind-dir "$OWNMIND_DIR" --home "$HOME" 2>&1); then
     echo "[ OK ] $artifact_result"
   else

@@ -51,7 +51,7 @@ const { parseNodeCommand, isAbsolutePath, isNodeBasename } = require('./node-com
  * @property {'file'|'dir'} kind
  * @property {(ctx: Ctx) => boolean} [applies]  skip the artifact entirely when false
  * @property {boolean} [every]  every candidate must be present, not just one
- * @property {(target: string) => boolean} [verify]  a present file must also pass this
+ * @property {(target: string, ctx: Ctx) => boolean} [verify]  a present file must also pass this
  *
  * @typedef {{home: string, ownmindDir: string}} Ctx
  */
@@ -157,7 +157,63 @@ function nodeRuns(nodeBin) {
   }
 }
 
+/**
+ * A skill Claude Code reads from ~/.claude/skills, which has to hold the text this checkout ships.
+ *
+ * Bug report #35: existing is not current. After a manual upgrade the consolidation skill was
+ * still the previous version's copy, and a check for the file alone passed it. A checkout
+ * without the source has nothing to compare against, so there presence is enough.
+ */
+function skillArtifact(id, name) {
+  return {
+    id,
+    describe: `${name} skill (missing, or not the text this version ships)`,
+    kind: 'file',
+    locate: ({ home }) => [path.join(home, '.claude', 'skills', name, 'SKILL.md')],
+    verify: (target, { ownmindDir }) => {
+      const source = path.join(ownmindDir, 'skills', `${name}.md`);
+      return !fs.existsSync(source) || fs.readFileSync(target).equals(fs.readFileSync(source));
+    },
+  };
+}
+
+/**
+ * A root dependency scripts/update.sh and update.ps1 install, at or above the floor package.json
+ * declares. The comparison is dep-floor-cli.mjs, the one those scripts gate on, so this check
+ * and the install it asks for cannot disagree about which version is new enough.
+ */
+function rootDepArtifact(id, pkg, purpose) {
+  return {
+    id,
+    describe: `${pkg} package (${purpose}; missing, or older than this version needs)`,
+    kind: 'file',
+    locate: ({ ownmindDir }) => [path.join(ownmindDir, 'node_modules', pkg, 'package.json')],
+    verify: (_target, { ownmindDir }) => {
+      const manifest = path.join(ownmindDir, 'package.json');
+      if (!fs.existsSync(manifest)) return true;
+      const declared = (JSON.parse(fs.readFileSync(manifest, 'utf8') || '{}').dependencies || {})[pkg];
+      const floor = /\d+\.\d+\.\d+/.exec(String(declared || ''));
+      if (!floor) return true;
+      // Throws on a non-zero exit, which the caller counts as missing.
+      execFileSync(process.execPath, [path.join(__dirname, 'dep-floor-cli.mjs'), ownmindDir, pkg, floor[0]],
+        { stdio: 'ignore', timeout: 15000, windowsHide: true });
+      return true;
+    },
+  };
+}
+
 /** @type {Artifact[]} */
+/**
+ * install.ps1 skips the git hooks on purpose when there is no sh.exe (no Git for Windows): hooks
+ * that cannot run break every commit. It leaves .hooks-path-pending, and update.ps1 installs them
+ * once Git for Windows is there. Without this, such a machine could never finish an install.
+ * Windows only: install.sh writes the same file when only the global path is pending, with the
+ * hooks themselves installed.
+ */
+function gitHooksExpected({ ownmindDir, platform }) {
+  return platform !== 'win32' || !fs.existsSync(path.join(ownmindDir, 'git-hooks', '.hooks-path-pending'));
+}
+
 const ARTIFACTS = [
   {
     id: 'session_start_hook',
@@ -228,6 +284,7 @@ const ARTIFACTS = [
     id: 'git_hooks',
     describe: 'git hooks (iron-rule verification at commit time)',
     kind: 'file',
+    applies: gitHooksExpected,
     locate: ({ ownmindDir }) => [path.join(ownmindDir, 'git-hooks', 'pre-commit')],
   },
   {
@@ -237,14 +294,14 @@ const ARTIFACTS = [
     id: 'git_merge_hook',
     describe: 'git pre-merge-commit hook (a merge runs this one, never pre-commit)',
     kind: 'file',
+    applies: gitHooksExpected,
     locate: ({ ownmindDir }) => [path.join(ownmindDir, 'git-hooks', 'pre-merge-commit')],
   },
-  {
-    id: 'memory_skill',
-    describe: 'ownmind-memory skill',
-    kind: 'file',
-    locate: ({ home }) => [path.join(home, '.claude', 'skills', 'ownmind-memory', 'SKILL.md')],
-  },
+  skillArtifact('memory_skill', 'ownmind-memory'),
+  skillArtifact('upgrade_skill', 'ownmind-upgrade'),
+  skillArtifact('consolidate_skill', 'ownmind-consolidate'),
+  rootDepArtifact('js_yaml', 'js-yaml', 'keeps the iron-rule skill up to date'),
+  rootDepArtifact('node_machine_id', 'node-machine-id', 'identifies this machine in problem reports'),
   {
     id: 'mcp_entry',
     describe: 'MCP server entry point',
@@ -279,13 +336,13 @@ const ARTIFACTS = [
  * the stat, say) counts as missing. A completeness check that resolves ambiguity in
  * favour of "probably fine" is the thing this file exists to replace.
  *
- * @param {{home?: string, ownmindDir?: string}} [opts]
+ * @param {{home?: string, ownmindDir?: string, platform?: string}} [opts]
  * @returns {{ok: boolean, missing: {id: string, describe: string, path: string}[], checked: number}}
  */
 function checkInstallArtifacts(opts = {}) {
   const home = opts.home || os.homedir();
   const ownmindDir = opts.ownmindDir || path.join(home, '.ownmind');
-  const ctx = { home, ownmindDir };
+  const ctx = { home, ownmindDir, platform: opts.platform || process.platform };
 
   const missing = [];
   let checked = 0;
@@ -298,7 +355,7 @@ function checkInstallArtifacts(opts = {}) {
       try {
         const st = fs.statSync(target);
         if (!(artifact.kind === 'dir' ? st.isDirectory() : st.isFile())) return false;
-        return typeof artifact.verify === 'function' ? Boolean(artifact.verify(target)) : true;
+        return typeof artifact.verify === 'function' ? Boolean(artifact.verify(target, ctx)) : true;
       } catch {
         return false;
       }
@@ -338,7 +395,7 @@ if (require.main === module) {
     console.log(`install complete: ${result.checked}/${result.checked} artifacts present`);
     process.exit(0);
   }
-  console.error(`install INCOMPLETE: ${result.missing.length} of ${result.checked} artifacts missing`);
+  console.error(`install INCOMPLETE: ${result.missing.length} of ${result.checked} artifacts missing or out of date`);
   for (const m of result.missing) {
     console.error(`  - ${m.describe}`);
     console.error(`      expected at ${tilde(m.path)}`);
