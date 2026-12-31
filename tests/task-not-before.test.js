@@ -428,8 +428,17 @@ describe('GET /api/tasks — every list says whether a card waits', () => {
       const q = scriptedQuery([[]]);
       await request(buildApp(q), 'GET', path);
       assert.match(q.calls[0].text, new RegExp(`\\(t\\.status = 'open' AND t\\.auto = TRUE AND t\\.not_before IS NOT NULL AND t\\.not_before <= NOW\\(\\) - INTERVAL '${OVERDUE_AFTER_HOURS} hours'\\) AS overdue`));
+      // Whose it is, decided here like held_by_me, so a client never needs its own id.
+      assert.match(q.calls[0].text, /\(t\.user_id = \$1\) AS opened_by_me/);
     });
   }
+
+  it('the admin list, which names no caller, says FALSE for opened_by_me rather than reference a parameter it is not given', async () => {
+    const q = scriptedQuery([[]]);
+    await request(buildApp(q, { id: 9, name: 'admin', role: 'admin' }), 'GET', '/api/tasks?all=true');
+    assert.match(q.calls[0].text, /FALSE AS opened_by_me/);
+    assert.deepEqual(q.calls[0].values, []);
+  });
 
   it('cards that can be taken now come before cards still waiting', async () => {
     const q = scriptedQuery([[]]);
@@ -522,11 +531,11 @@ describe('db/037 and init', () => {
     assert.match(lookup, /not_before: t\.not_before/);
   });
 
-  it('init\'s project cards carry overdue, and an overdue card comes first, before the cut to five (#242)', () => {
+  it('init\'s project cards carry overdue for this person\'s own cards, and such a card comes first, before the cut to five (#242)', () => {
     const src = read('src/routes/memory.js');
     const lookup = src.slice(src.indexOf('let tasksForProject'), src.indexOf('init tasks lookup failed'));
-    assert.match(lookup, /\$\{taskOverdue\('t'\)\} AS overdue/);
-    assert.match(lookup, /ORDER BY \$\{taskOverdue\('t'\)\} DESC, /);
+    assert.match(lookup, /\(\$\{taskOverdue\('t'\)\} AND t\.user_id = \$2\) AS overdue/);
+    assert.match(lookup, /ORDER BY \(\$\{taskOverdue\('t'\)\} AND t\.user_id = \$2\) DESC, /);
     assert.match(lookup, /\.\.\.\(t\.overdue === true \? \{ not_before: t\.not_before, overdue: true \} : \{\}\)/);
   });
 });
@@ -542,7 +551,7 @@ describe('the MCP side', () => {
     assert.match(tool('ownmind_task_create'), /\+08:00/);
     assert.match(tool('ownmind_task_claim'), /not_before/);
     assert.match(tool('ownmind_task_list'), /too_early/);
-    assert.match(tool('ownmind_task_list'), new RegExp(`overdue=true was for a scheduled run and is still open ${OVERDUE_AFTER_HOURS} hours after its not_before`));
+    assert.match(tool('ownmind_task_list'), new RegExp(`overdue=true was for a scheduled run and is still open ${OVERDUE_AFTER_HOURS} or more hours after its not_before, and opened_by_me says whether this person opened it`));
   });
 
   it('drop takes retry_at and the handler sends it, and relays the notice', () => {
@@ -668,21 +677,25 @@ describe('the session-start Task cards block', () => {
 
   const PAST_ISO = '2026-12-18T03:00:00.000Z'; // 11:00 in Taipei
 
-  it('fetchProjectTasks puts an overdue card first and keeps it past the cut to five, with its time (#242)', async () => {
+  it('fetchProjectTasks puts this person\'s overdue card first and keeps it past the cut to five, with its time (#242)', async () => {
     const rows = [
-      { id: 1, title: 'a', status: 'claimed', held_by_me: true, claimed_by: 2 },
+      { id: 1, title: 'a', status: 'claimed', held_by_me: true, opened_by_me: true, claimed_by: 2 },
+      { id: 7, title: 'colleague', status: 'open', overdue: true, opened_by_me: false, not_before: PAST_ISO },
       { id: 2, title: 'b', status: 'open' }, { id: 3, title: 'c', status: 'open' },
-      { id: 4, title: 'd', status: 'open' }, { id: 5, title: 'e', status: 'open' },
-      { id: 6, title: 'check IG', status: 'open', too_early: false, overdue: true, not_before: PAST_ISO },
+      { id: 4, title: 'd', status: 'open' },
+      { id: 6, title: 'check IG', status: 'open', too_early: false, overdue: true, opened_by_me: true, not_before: PAST_ISO },
     ];
     const r = await fetchProjectTasks({ apiUrl: 'http://api', apiKey: 'k', project: 'daas',
       fetchJson: async () => ({ status: 200, body: JSON.stringify(rows) }) });
-    assert.deepEqual(r.cards.map((c) => c.id), [6, 1, 2, 3, 4]);
+    assert.deepEqual(r.cards.map((c) => c.id), [6, 1, 7, 2, 3]);
     assert.deepEqual(r.cards[0], { id: 6, title: 'check IG', status: 'open', holder: null, not_before: PAST_ISO, overdue: true });
+    // A colleague's overdue card stays where it was and carries no mark: a run takes only its
+    // own account's cards, so it is that colleague's to be told about.
+    assert.deepEqual(r.cards[2], { id: 7, title: 'colleague', status: 'open', holder: null });
     // A server older than this one sends no `overdue`: the order and the cards are as before.
     const old = await fetchProjectTasks({ apiUrl: 'http://api', apiKey: 'k', project: 'daas',
-      fetchJson: async () => ({ status: 200, body: JSON.stringify(rows.map(({ overdue, ...rest }) => rest)) }) });
-    assert.deepEqual(old.cards.map((c) => c.id), [1, 2, 3, 4, 5]);
+      fetchJson: async () => ({ status: 200, body: JSON.stringify(rows.map(({ overdue, opened_by_me, ...rest }) => rest)) }) });
+    assert.deepEqual(old.cards.map((c) => c.id), [1, 7, 2, 3, 4]);
     assert.equal(old.cards.some((c) => 'overdue' in c), false);
   });
 
@@ -697,7 +710,9 @@ describe('the session-start Task cards block', () => {
     assert.equal(items[0], '- #6 — overdue: its time 2026-12-18T11:00+08:00 has passed and it is not done — check IG');
     assert.equal(items[1], '- #1 — claimed by you — mine');
     assert.match(items[2], /^- #2 — not before 2099-12-18T11:00\+08:00 — check FB$/);
-    assert.match(block, new RegExp(`A card marked "overdue" was for a scheduled run, and it is still open ${OVERDUE_AFTER_HOURS} hours after its time\\. Tell the person first, and ask whether to do it now in this conversation\\.`));
+    assert.ok(block.includes(`A card marked "overdue" is one this person opened for a scheduled run, and it is still open ${OVERDUE_AFTER_HOURS} or more hours after its time. `
+      + 'In a scheduled or unattended run (nobody is reading this conversation), say nothing about it. '
+      + 'Otherwise tell the person first, and ask whether to do it now in this conversation.'));
     // Both kinds can be there at once, and each says its own line.
     assert.match(block, /cannot be claimed before that time/);
     assert.doesNotMatch(block, /refused|machine was off|was not scheduled/);
@@ -779,14 +794,17 @@ describe('docs/task-runner.md — a card that waits for its time', () => {
     const doc = read('docs/task-runner.md');
     const section = doc.slice(doc.indexOf('## A card that waits for its time'), doc.indexOf('## What the person does')).replace(/\s+/g, ' ');
     assert.match(section, /schedule two runs of its own when the card is written, in the conversation it is written in/);
-    assert.match(section, /the main run, once, at `not_before`, and a backup, once, a few hours later, with the same prompt/);
+    assert.match(section, /the main run, once, at `not_before`, and a backup, once, about an hour later, with the same prompt/);
+    // Inside the hours after which the card is marked, so the mark means both runs missed it.
+    assert.ok(section.includes('Keep the backup inside the ' + OVERDUE_AFTER_HOURS + ' hours after which a card still open is marked overdue'));
     assert.match(section, /the Claude desktop app refuses to create a scheduled task until a person opens the run/);
     // Inside the prompt, so the run itself reads it.
     const prompt = section.slice(section.indexOf('Call ownmind_task_claim with id <id>'), section.indexOf('Never call ownmind_task_result_seen'));
     assert.match(prompt, /If it is refused with "Task is not open" \(another run of this card finished it, or it was closed\), stop\./);
     // The words the server answers with, exactly: a run compares them.
     assert.match(read('src/routes/tasks.js'), /error: 'Task is not open'/);
-    assert.ok(section.includes('An `auto` card still open ' + OVERDUE_AFTER_HOURS + ' hours after its `not_before` is marked `overdue` in every list'));
+    assert.ok(section.includes('An `auto` card still open ' + OVERDUE_AFTER_HOURS + ' or more hours after its `not_before` is marked `overdue` in every list'));
+    assert.match(section, /a colleague's is listed as before/);
   });
 
   it('a run that fires a little early schedules itself again rather than stopping', () => {

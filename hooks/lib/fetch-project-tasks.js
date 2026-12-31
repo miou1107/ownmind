@@ -43,11 +43,14 @@ export async function fetchProjectTasks({ apiUrl, apiKey, project, fetchJson = g
     if (res.status !== 200) return null;
     const rows = JSON.parse(res.body);
     if (!Array.isArray(rows)) return null;
-    // The server says whether a card is held by this account (`held_by_me`); the hook never
-    // has to know its own id. Mine first, then the rest, at most five.
-    // Issue #242: an overdue card before all of them, so the cut to five never drops it.
-    const overdue = rows.filter((r) => r.overdue === true);
-    const rest = rows.filter((r) => r.overdue !== true);
+    // The server says whether a card is held by this account (`held_by_me`) and whether this
+    // account opened it (`opened_by_me`); the hook never has to know its own id.
+    // Issue #242: an overdue card this person opened first, then the ones they hold, then the
+    // rest, and only then the cut to five. A colleague's overdue card is listed as before:
+    // a run takes only its own account's cards, so it is that colleague's to be told about.
+    const isMineOverdue = (r) => r.overdue === true && r.opened_by_me === true;
+    const overdue = rows.filter(isMineOverdue);
+    const rest = rows.filter((r) => !isMineOverdue(r));
     const mine = rest.filter((r) => r.held_by_me === true);
     const others = rest.filter((r) => r.held_by_me !== true);
     // Issue #242: the server says whether a card still waits for its time (`too_early`),
@@ -60,7 +63,7 @@ export async function fetchProjectTasks({ apiUrl, apiKey, project, fetchJson = g
       holder: r.held_by_me === true ? 'you' : (r.claimed_by ? (r.holder_name || null) : null),
       ...(r.too_early === true && r.not_before ? { not_before: r.not_before } : {}),
       ...(r.needs_owner === true ? { needs_owner: true } : {}),
-      ...(r.overdue === true && r.not_before ? { not_before: r.not_before, overdue: true } : {}),
+      ...(isMineOverdue(r) && r.not_before ? { not_before: r.not_before, overdue: true } : {}),
     }));
     return { project, cards };
   } catch {

@@ -183,6 +183,10 @@ export function createTasksRouter({ query, auth, logger = console }) {
       // "Held by me" is decided here, so a client never has to know its own account id. The
       // all branch carries no caller parameter, so it answers FALSE rather than reference $1.
       const heldByMe = req.query.all === 'true' ? 'FALSE' : '(t.claimed_by = $1)';
+      // Issue #242: "opened by me", the same way, so the session start puts first and talks
+      // about only the caller's own overdue cards: a run takes only cards its own account
+      // opened, so a colleague's overdue card is for that colleague to be told about.
+      const openedByMe = req.query.all === 'true' ? 'FALSE' : '(t.user_id = $1)';
       // Issue #242: an open card still waiting for its time sorts after the ones that can be
       // taken now, so a list cut to five (the session start) shows the workable ones.
       const order = req.query.closed === 'month'
@@ -193,7 +197,7 @@ export function createTasksRouter({ query, auth, logger = console }) {
                    WHEN t.status = 'done' THEN 3 ELSE 4 END,
                    t.created_at ASC`;
       const r = await query(
-        `SELECT ${columns}, ${heldByMe} AS held_by_me ${CARD_JOINS} WHERE ${where}
+        `SELECT ${columns}, ${heldByMe} AS held_by_me, ${openedByMe} AS opened_by_me ${CARD_JOINS} WHERE ${where}
           ORDER BY ${order}
           LIMIT ${LIST_LIMIT}`,
         values,

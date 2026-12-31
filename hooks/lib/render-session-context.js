@@ -505,7 +505,8 @@ export function renderSessionContext(data, broadcasts, {
     lines.push('## Task cards (' + d.tasks.project + ')');
     let anyWaiting = false;
     let anyOverdue = false;
-    // Issue #242: an overdue card first, whatever order it came in (the init cache, an older hook).
+    // Issue #242: an overdue card first, whatever order the cards came in. Both sources mark
+    // only the person's own cards overdue.
     const isOverdue = (c) => c.status === 'open' && c.overdue === true;
     const cards = [...d.tasks.cards.filter(isOverdue), ...d.tasks.cards.filter((c) => !isOverdue(c))];
     for (const c of cards) {
@@ -522,8 +523,10 @@ export function renderSessionContext(data, broadcasts, {
     }
     // Why it was not done is not known (refused, the machine was off, handed back, never
     // scheduled), so the line says what to do rather than guess at a cause.
-    if (anyOverdue) lines.push('A card marked "overdue" was for a scheduled run, and it is still open ' + OVERDUE_AFTER_HOURS + ' hours after its time. '
-      + 'Tell the person first, and ask whether to do it now in this conversation.');
+    if (anyOverdue) lines.push('A card marked "overdue" is one this person opened for a scheduled run, and it is still open '
+      + OVERDUE_AFTER_HOURS + ' or more hours after its time. '
+      + 'In a scheduled or unattended run (nobody is reading this conversation), say nothing about it. '
+      + 'Otherwise tell the person first, and ask whether to do it now in this conversation.');
     if (anyWaiting) lines.push('A card marked "not before" cannot be claimed before that time.');
     // v1.33.0: done closes the card — there is no 審過 step any more — so done needs the
     // proof a reviewer would have asked for.

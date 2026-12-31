@@ -21,20 +21,23 @@ report (comment 8218329489). One PR for both: each is small, and both came out o
 
 1. **`overdue`.** An open `auto` card whose `not_before` is `OVERDUE_AFTER_HOURS` (2) hours past,
    decided by the database clock like `too_early` (`src/routes/tasks.js`, `overdue()`). Every
-   list carries it. A card not marked `auto` has a person in the loop and is never marked; a
+   list carries it, and `opened_by_me` beside it, decided like `held_by_me` so a client never
+   needs its own id. A card not marked `auto` has a person in the loop and is never marked; a
    claimed card is being worked; the cap clears `not_before`, so a card handed to its owner is
    `needs_owner`, not `overdue`; a deferral moves `not_before`, so a deferred card is marked only
    when its new time is as far past.
-2. **The session start puts it first and says so.** Init's project cards
+2. **The session start puts the person's own first and says so.** Init's project cards
    (`src/routes/memory.js`) and the hook's (`hooks/lib/fetch-project-tasks.js`) put an overdue
-   card first, before the cut to five; the renderer puts it first again whatever order it came
-   in, and prints `- #6 — overdue: its time 2026-12-18T11:00+08:00 has passed and it is not done
-   — title`, then one line: tell the person first, and ask whether to do it now in this
+   card the person opened first, before the cut to five; the renderer puts it first again
+   whatever order it came in, and prints `- #6 — overdue: its time 2026-12-18T11:00+08:00 has
+   passed and it is not done — title`, then one line: in a scheduled or unattended run say
+   nothing about it, otherwise tell the person first and ask whether to do it now in this
    conversation. No cause: OwnMind cannot tell a refused run from a machine that was off, a run
-   that handed the card back, or no run at all.
+   that handed the card back, or no run at all. A colleague's overdue card is listed as before,
+   unmarked: a run takes only cards its own account opened, so it is the colleague's to be told.
 3. **`docs/task-runner.md`.** Two runs are scheduled when the card is written, in the
-   conversation it is written in: the main run at `not_before` and a backup a few hours later,
-   same prompt. The prompt stops on `Task is not open` (another run finished the card, or it was
+   conversation it is written in: the main run at `not_before` and a backup about an hour later,
+   same prompt, inside the 2 hours, so the mark means both runs missed the card. The prompt stops on `Task is not open` (another run finished the card, or it was
    closed), which it did not list before. The steps that schedule the prompt once more stay: on a
    tool that allows it they still work, and the overdue mark covers the case where they do not.
 4. **`task_origin_recorded`.** A recorded origin logs one line in
@@ -44,8 +47,15 @@ report (comment 8218329489). One PR for both: each is small, and both came out o
 ## Decisions
 
 - Two hours, and the mark "time passed, not done" with no reason: the maintainer's.
-- Only the session start changes its order. The server's lists keep theirs (an overdue card is
-  already among the cards that can be taken, oldest first, within fifty).
+- Only the person's own overdue cards are put first and talked about (the review of this
+  change: otherwise a colleague's card would be told to the wrong person, and five of them would
+  push the person's own claimed card off the list). Please check this one.
+- Only the session start changes its order. The server's lists keep theirs: an overdue card is
+  among the cards that can be taken, oldest first. The project list is cut at fifty, so in a
+  project with fifty or more older open or claimed cards the hook never receives it; init's
+  query puts it first in SQL and has no such limit.
+- A run that dies holding the card keeps it claimed until the daily job hands it back after 24
+  hours; it is marked only then.
 
 ## Not in this change
 
@@ -56,5 +66,6 @@ report (comment 8218329489). One PR for both: each is small, and both came out o
 
 ## Rollout
 
-The mark needs the server (the SQL) and the client (the hook and the renderer); either one alone
-shows nothing new and breaks nothing. The log line needs the client only.
+The session-start mark needs the server (the SQL) and the client (the hook and the renderer). The
+server alone adds `overdue` and `opened_by_me` to what `ownmind_task_list` and init return; the
+client alone shows nothing new. Neither breaks anything. The log line needs the client only.

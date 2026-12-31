@@ -320,11 +320,23 @@ test('task cards that wait for their time, against a real database', async (t) =
     assert.equal((await listed(P)).overdue, false);
     const mine = (await call('GET', '/api/tasks?mine=true&project=daas')).body.find((r) => r.id === O);
     assert.equal(mine.overdue, true);
-    // Init lists it first, ahead of the card this person holds, so the cut to five keeps it.
+    assert.equal(mine.opened_by_me, true);
+    // A colleague's overdue card: every list says it is overdue, and that this person did not
+    // open it; init does not mark it for this person, nor put it first.
+    actor = VIN;
+    const V = (await call('POST', '/api/tasks', { project: 'daas', title: 'Vin overdue', auto: true, not_before: taipei(3600e3) })).body.id;
+    actor = MEMBER6;
+    await ago(V, OVERDUE_AFTER_HOURS + 1);
+    assert.equal((await listed(V)).overdue, true);
+    assert.equal((await listed(V)).opened_by_me, false);
+    // Init lists this person's overdue card first, ahead of the card they hold and of the
+    // colleague's older overdue card, so the cut to five keeps it.
     await query("UPDATE tasks SET status = 'claimed', claimed_by = 1, claimed_at = NOW() WHERE id = $1", [ready.body.id]);
-    const first = (await query(initSql, ['daas', 1])).rows[0];
-    assert.equal(first.id, O);
-    assert.equal(first.overdue, true);
+    await query("UPDATE tasks SET created_at = NOW() - INTERVAL '1 day' WHERE id = $1", [V]);
+    const initRows = (await query(initSql, ['daas', 1])).rows;
+    assert.equal(initRows[0].id, O);
+    assert.equal(initRows[0].overdue, true);
+    assert.equal(initRows.find((r) => r.id === V).overdue, false);
     // Taken, it is no longer overdue; a deferral moves its time, so it is not overdue again
     // until that new time is as far past.
     assert.equal((await call('PUT', `/api/tasks/${O}/claim`, { session_id: 'late run', scheduled_run: true })).status, 200);

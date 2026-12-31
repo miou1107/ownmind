@@ -59,7 +59,9 @@ claim it before then.
 
 For such a card, schedule two runs of its own when the card is written, in the conversation it
 is written in, rather than waiting for the daily routine: the main run, once, at `not_before`,
-and a backup, once, a few hours later, with the same prompt. A run nobody watches may not be
+and a backup, once, about an hour later, with the same prompt. Keep the backup inside the 2
+hours after which a card still open is marked overdue (below), so the mark means both runs
+missed it. A run nobody watches may not be
 allowed to schedule another (the Claude desktop app refuses to create a scheduled task until a
 person opens the run), so the steps below that schedule the prompt once more can fail. The
 backup takes over from a main run that fired early, did not run, or deferred the card to a time
@@ -118,13 +120,16 @@ Never call ownmind_task_result_seen: nobody was told the result in this run.
   can still both take a card: update the client on the machine the runs use.
 - OwnMind keeps no schedule. Moving the one-shot run after a deferral is the run's own last
   step, as in the prompt above.
-- An `auto` card still open 2 hours after its `not_before` is marked `overdue` in every
-  list. The Task cards list at the start of a conversation in its project puts it first and
-  says its time has passed and it is not done. OwnMind cannot tell why (the runs were refused,
-  the machine was off, a run handed it back, or no run was scheduled), so the mark gives no
+- An `auto` card still open 2 or more hours after its `not_before` is marked `overdue` in
+  every list; `opened_by_me` says whether the caller opened it. The Task cards list at the
+  start of a conversation in its project puts the person's own overdue cards first and says
+  their time has passed and they are not done; a colleague's is listed as before, since a run
+  takes only cards its own account opened. OwnMind cannot tell why (the runs were refused, the
+  machine was off, a run handed it back, or no run was scheduled), so the mark gives no
   reason. A card deferred past its backup has no run left to take it: this mark is what shows
   it. A deferral moves `not_before`, so a deferred card is marked only 2 hours after its new
-  time.
+  time. A run that dies holding the card keeps it claimed until the daily job hands it back
+  24 hours later; only then is it marked.
 
 ## What the person does
 
@@ -137,8 +142,8 @@ Never call ownmind_task_result_seen: nobody was told the result in this run.
   were there. `done` closes the card; one closed by mistake goes back with
   `ownmind_task_reopen`, and its next result is listed again.
 - A card a run handed back without finishing is open again, not a result: the Task cards list
-  at the start of the conversation shows it, with the reason on the card. If it was an `auto`
-  card and its time passed 2 hours ago, it is marked overdue and listed first.
+  at the start of the conversation shows it, with the reason on the card. If it is one of their
+  `auto` cards and its time passed 2 or more hours ago, it is marked overdue and listed first.
 - A card that keeps being dropped is a card that needs a person.
 
 ## What OwnMind guarantees

@@ -622,15 +622,16 @@ router.get('/init', async (req, res) => {
       try {
         // Issue #242: a card still waiting for its time sorts after the ones that can be taken,
         // and the markers ride along only when they apply (same shape as the hook's cards). An
-        // overdue card comes first of all, so the cut to five never drops it.
+        // overdue card this person opened comes first of all, so the cut to five never drops
+        // it; a colleague's is theirs to be told about (a run takes only its own account's).
         const tr = await query(
           `SELECT t.id, t.title, t.status, t.claimed_by, holder.name AS holder_name, t.not_before,
                   ${taskTooEarly('t')} AS too_early, ${taskNeedsOwner('t')} AS needs_owner,
-                  ${taskOverdue('t')} AS overdue
+                  (${taskOverdue('t')} AND t.user_id = $2) AS overdue
              FROM tasks t LEFT JOIN users holder ON holder.id = t.claimed_by
             WHERE t.project = $1 AND t.status IN ('open', 'claimed')
               AND (t.is_private = FALSE OR t.user_id = $2 OR t.claimed_by = $2)
-            ORDER BY ${taskOverdue('t')} DESC, (t.claimed_by = $2) DESC NULLS LAST, t.status DESC, ${taskTooEarly('t')} ASC, t.created_at ASC
+            ORDER BY (${taskOverdue('t')} AND t.user_id = $2) DESC, (t.claimed_by = $2) DESC NULLS LAST, t.status DESC, ${taskTooEarly('t')} ASC, t.created_at ASC
             LIMIT 5`,
           [initProject, req.user.id],
         );
