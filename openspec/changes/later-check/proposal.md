@@ -65,15 +65,20 @@ false alarms are few, the AI is to be asked to write the missing card.
 
 The requester's DaaS transcripts last written on or after 2026-12-23 (170 files; their turns go
 back to September), replayed through the rules above: 3,271 replies, 114 with a later check.
-22 had a card or a schedule named or made (`card-named` 15, `schedule` 4, `schedule-named` 3);
-92 were `missed`. Read by hand, about 70 of the 92 were later checks; 16 were plainly not (a
-product rule described, something that had happened, an estimate of when a run ends); about 6
-could go either way. About a dozen of the true ones were for later the same day (今晚 23:30 後再看),
-where a card may be more than the person wants; that is for the next step to decide. No reply
-in those files had a card with a time: the description sentence came with v1.33.27 (tagged 2026-12-30, Taipei).
+22 were not `missed`: the sentence named its card (`card-named`, 15), the turn made a schedule
+(`schedule`, 4), or the sentence said a schedule was set (`schedule-named`, 3); the last two
+kinds of sentence were not checked against what was really set. 92 were `missed`. Read one by
+one by the AI that wrote this change, about 70 of the 92 were later checks; 16 were plainly not
+(a product rule described, something that had happened, an estimate of when a run ends); about 6
+could go either way. A dozen or so of the true ones were for later the same day (今晚 23:30 後再看),
+where a card may be more than the person wants; that is for the next step to decide. None of the
+114 had a card with a time in its turn or the five before. Those files hold one such card in all
+(the trial card of 2026-12-30), and no sentence of its turn was read as a later check; the
+description sentence came with v1.33.27 (tagged 2026-12-30, Taipei).
 
 The rules were tuned on these same replies and on cases an independent review wrote, so the
-trial decides, not this count.
+trial decides, not this count. The test sentences are written for the tests; none is copied
+from these transcripts.
 
 ## Known limits
 
@@ -84,7 +89,12 @@ trial decides, not this count.
   read as a later check.
 - A card written in a later turn, after the reply, is not seen; the record says `missed`.
 - It cannot tell a check the person does from one the AI does; both are recorded.
-- The transcript is read a second time on a turn with a later check (the evidence check has read
+- Not verified: whether a scheduled run of the Claude desktop app counts as nobody watching.
+  `isAttended` reads `CLAUDE_CODE_SESSION_ATTENDED`, then an `sdk-` entry point; a desktop run's
+  entry point is `claude-desktop`. If such a run is read as attended, its sentences land in the
+  record and are to be set aside when it is read (the record keeps the session id). To find out,
+  print `$CLAUDE_CODE_SESSION_ATTENDED` and `$CLAUDE_CODE_ENTRYPOINT` from a scheduled run.
+- The transcript is read once more on a turn with a later check (the evidence check has read
   it already); only in a trial project, only on those turns.
 
 ## Rollout

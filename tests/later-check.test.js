@@ -14,21 +14,21 @@ import { LATER_CHECK_PROJECTS, coverOf, findLaterChecks, isLaterCheckProject } f
 import { LATER_CHECK_PROJECTS as FROM_DESCRIPTION } from '../mcp/lib/task-create-description.js';
 
 const LATER = [
-  '1/5 10:40 之後再查 Instagram 有沒有恢復。',
-  '- **12/01 之後**：確認每月重算的工作都成功。',
-  '明天 05:10 之後，再確認每天的自動匯入沒有被擋到。',
-  '今天部署的版本要等今晚跑過一輪，明天再看結束時間。',
-  '到期日延到 12/23，到時再查一次正式機數字。',
-  '驗收要等 12/16 以後。',
-  '3. 12/16 以後驗收：拿得到 11 月搜量的字，這邊也要查得到。',
-  '部署後隔天早上，主班跑完之後檢查三件事：',
-  '2026-01-12 之後再回看一次比較的結果。',
+  '2/14 10:40 之後再查匯入有沒有恢復。',
+  '- **3/01 之後**：確認月底結算的工作都成功。',
+  '後天 06:20 之後，再確認夜間的備份沒有被擋到。',
+  '這次換上去的設定要等今晚跑過一輪，明天再看花了多久。',
+  '交付日改到 3/14，到時再看一次報表的筆數。',
+  '驗收要等 4/20 以後。',
+  '2. 4/20 以後驗收：上個月有資料的項目，這邊也要看得到。',
+  '換版後隔天早上，第一班跑完之後檢查兩件事：',
+  '2027-03-08 之後再回看一次比較的結果。',
   '三天後再觀察一次排隊的數量。',
-  'Tonight after 23:30 check the anomaly run, then check the end times tomorrow.',
+  'Tonight after 22:00 check the import run, then check the totals tomorrow.',
   // An earlier clause about the past does not take the later check with it.
-  '卡已經建好了，1/5 10:40 之後再查 Instagram。',
-  '我已經把到期日延到 1/5，到時再查。',
-  '等 1/5 過了再查 Instagram 有沒有恢復。',
+  '卡已經建好了，2/14 10:40 之後再查匯入。',
+  '我已經把交付日延到 2/14，到時再查。',
+  '等 2/14 過了再查匯入有沒有恢復。',
   '明天測試機驗收通過後再確認正式機。',
   '明天再看是不是一直失敗。',
   // Other ways to write a date or a time.
@@ -38,8 +38,8 @@ const LATER = [
   '下午 3 點後再查。',
   '2026/01/05 之後再查。',
   // A question or an address inside the sentence does not end it.
-  '1/5 10:40 之後再查（Instagram 有沒有恢復？）。',
-  '1/5 10:40 之後再查：Instagram 恢復了嗎？',
+  '2/14 10:40 之後再查（匯入有沒有恢復？）。',
+  '2/14 10:40 之後再查：匯入恢復了嗎？',
   '明天 10:00 之後再看 https://example.com/admin?tab=runs 的結果。',
 ];
 
@@ -50,33 +50,33 @@ for (const sentence of LATER) {
 }
 
 test('an exclamation mark inside a name does not cut the sentence', () => {
-  assert.deepEqual(findLaterChecks('MR !723 合併後，明天再確認正式機。'), ['MR !723 合併後，明天再確認正式機。']);
+  assert.deepEqual(findLaterChecks('MR !58 合併後，明天再確認正式機。'), ['MR !58 合併後，明天再確認正式機。']);
 });
 
 test('an issue number at the start is kept as written', () => {
-  assert.deepEqual(findLaterChecks('#242 的試跑卡 1/5 之後再查。'), ['#242 的試跑卡 1/5 之後再查。']);
+  assert.deepEqual(findLaterChecks('#17 的試跑卡 2/14 之後再查。'), ['#17 的試跑卡 2/14 之後再查。']);
 });
 
 const NOT_LATER = {
   'a date with nothing to check (the maintainer\'s example)': '12/18 發版。',
-  'something that has happened': '我在網站上確認過了：#148 在 11/26 18:11 驗收通過後關閉。',
-  'a state since a past date': '從 11/26 之後就沒有資料，建議檢查寫法。',
-  'a state that has held since then': '10/14 之後它一直紅著，所以檢查沒有通過。',
-  'a question': '要我在 12:00 左右再幫你查一次嗎？',
-  'a condition': '如果明天還是印兩份，跟我說，我再查。',
+  'something that has happened': '我在頁面上核對過了：#57 在 4/9 15:20 驗收通過後就收掉了。',
+  'a state since a past date': '從 3/2 之後就收不到檔案，建議檢查設定。',
+  'a state that has held since then': '3/3 之後它一直是黃燈，所以檢查沒有通過。',
+  'a question': '要不要我 15:30 以後再看一次佇列？',
+  'a condition': '萬一後天還是沒收到信，告訴我，我再查。',
   'a heading': '## 明天要驗收的三件事',
-  'a table row': '| 12/1 之後 | 驗收 | 等月檢驗跑完 |',
-  'a quotation': '> 12/18 11:00 之後，看比較結果有沒有通過檢查。',
-  'code': '```\n12/18 之後再檢查一次\n```',
-  'a file name in a link': '報告在 [2026-09-04-搬遷後驗收報告.md](docs/2026-09-04-搬遷後驗收報告.md)。',
+  'a table row': '| 7/1 之後 | 驗收 | 等月底結算跑完 |',
+  'a quotation': '> 8/8 09:00 之後，看匯出的檔案有沒有通過檢查。',
+  'code': '```\n9/9 之後再檢查一次\n```',
+  'a file name in a link': '報告在 [2027-02-03-換機後檢查報告.md](docs/2027-02-03-換機後檢查報告.md)。',
   'a link whose text is a checklist': '你今晚就可以照[檢查清單](docs/清單.md)部署。',
-  'a time with no check': '它的額度要到明天下午才恢復。',
-  'a step number is not a date': '4-3 遷移後，確認版本。',
+  'a time with no check': '那個帳號的用量要到下週一才會重算。',
+  'a step number is not a date': '2-4 安裝後，確認版本。',
   'an item number is not an hour': '下面第 1 點可以再確認一次。',
-  '一起 is not 起': '跟 10-02 的檢查紀錄一樣，等 10-08 一起提交。',
-  'a condition in the middle of a sentence': '真正的排程還沒用新指令跑過，如果明天還是印兩份，跟我說，我再查。',
-  'a condition governs what follows it': '今天如果又判壞，要到明天的盤查才看得到。',
-  'a check that was done at that time': '這版已經上線，今天早上也通過隔天驗收了。',
+  '一起 is not 起': '跟 05-03 的檢查表一樣，等 05-11 一起送出。',
+  'a condition in the middle of a sentence': '新設定還沒真的跑過一輪，要是後天的報表還是空的，告訴我，我再查。',
+  'a condition governs what follows it': '這次假如又失敗，要到下週的巡檢才看得到。',
+  'a check that was done at that time': '新版已經裝好，今天中午也通過隔天的檢查了。',
   'an empty reply': '',
 };
 
@@ -108,7 +108,7 @@ test('not a string is not a later check', () => {
 const call = (name, input, extra = {}) => ({ name, input: JSON.stringify(input), result: 'ok', isError: false, ...extra });
 const card = (input, extra) => call('mcp__ownmind__ownmind_task_create', input, extra);
 const record = (calls = [], earlier = []) => ({ complete: true, promptKey: 'p1', current: { prompt: 'x', calls }, earlier });
-const SENTENCES = ['1/5 10:40 之後再查 Instagram 有沒有恢復。'];
+const SENTENCES = ['2/14 10:40 之後再查匯入有沒有恢復。'];
 const TIME = '2027-01-05T10:40:00+08:00';
 
 test('a card with a time written in this turn covers it', () => {
@@ -137,17 +137,17 @@ test('a card with no time is told apart from no card at all', () => {
 });
 
 test('a sentence that names its card is covered', () => {
-  assert.equal(coverOf({ sentences: ['12/1 之後驗收任務卡 #128。'], record: record() }).action, 'card-named');
+  assert.equal(coverOf({ sentences: ['6/1 之後驗收任務卡 #42。'], record: record() }).action, 'card-named');
 });
 
 test('a schedule made in this turn is told apart from a sentence that says one was set', () => {
   const made = call('mcp__scheduled-tasks__create_scheduled_task', { taskId: 'x' });
   assert.equal(coverOf({ sentences: SENTENCES, record: record([made]) }).action, 'schedule');
-  assert.equal(coverOf({ sentences: ['明早的驗收排程已排好，明天 09:00 會再看一次。'], record: record() }).action, 'schedule-named');
+  assert.equal(coverOf({ sentences: ['後天早上的提醒已經設好，後天 08:30 會再看一次。'], record: record() }).action, 'schedule-named');
 });
 
 test('the platform\'s own schedule is not one the AI set', () => {
-  const [sentence] = findLaterChecks('明天的排程跑完後再查一次 Instagram。');
+  const [sentence] = findLaterChecks('明天的排程跑完後再查一次匯入。');
   assert.equal(coverOf({ sentences: [sentence], record: record() }).action, 'missed');
 });
 

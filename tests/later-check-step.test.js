@@ -16,9 +16,9 @@ import { writeTranscript } from './helpers/fake-transcript.js';
 import { runLaterCheck } from '../hooks/lib/later-check-step.js';
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'ownmind-reply-lint.js');
-const LATER = '1/5 10:40 之後再查 Instagram 有沒有恢復。';
+const LATER = '2/14 10:40 之後再查匯入有沒有恢復。';
 const ATTENDED = { CLAUDE_CODE_SESSION_ATTENDED: '1' };
-const CARD = { title: 'Instagram', not_before: '2027-01-05T10:40:00+08:00' };
+const CARD = { title: 'import', not_before: '2027-02-14T10:40:00+08:00' };
 
 function setUp(steps) {
   const dir = tempDir('om-later-check-');
@@ -47,21 +47,21 @@ test('a reply that says it can be checked later, with no card, is recorded as mi
 });
 
 test('a card written in the same turn is recorded as covered', () => {
-  const s = setUp([{ user: '幫我排', id: 'p1' }, { call: 'mcp__ownmind__ownmind_task_create', input: CARD, result: '{"id":251}' }, { say: LATER }]);
+  const s = setUp([{ user: '幫我排', id: 'p1' }, { call: 'mcp__ownmind__ownmind_task_create', input: CARD, result: '{"id":17}' }, { say: LATER }]);
   assert.equal(s.run().action, 'card-this-turn');
   assert.equal(s.read()[0].action, 'card-this-turn');
 });
 
 test('a card written in the turn before is found in the transcript', () => {
   const s = setUp([
-    { user: '幫我排', id: 'p0' }, { call: 'mcp__ownmind__ownmind_task_create', input: CARD, result: '{"id":251}' }, { say: '卡建好了。' },
+    { user: '幫我排', id: 'p0' }, { call: 'mcp__ownmind__ownmind_task_create', input: CARD, result: '{"id":17}' }, { say: '卡建好了。' },
     { user: '那之後呢', id: 'p1' }, { say: LATER }]);
   assert.equal(s.run().action, 'card-earlier');
 });
 
 test('a schedule made in the turn is found in the transcript', () => {
   const s = setUp([{ user: '幫我排', id: 'p1' },
-    { call: 'mcp__scheduled-tasks__create_scheduled_task', input: { taskId: 'ig-0105' }, result: 'created' }, { say: LATER }]);
+    { call: 'mcp__scheduled-tasks__create_scheduled_task', input: { taskId: 'import-0214' }, result: 'created' }, { say: LATER }]);
   assert.equal(s.run().action, 'schedule');
 });
 
@@ -84,19 +84,22 @@ test('a correction after a pushback is recorded as such, and a sentence already 
   const s = setUp([{ user: 'x', id: 'p1' }, { say: LATER }]);
   assert.equal(s.run().action, 'missed');
   assert.equal(s.run({ payload: { stop_hook_active: true } }), null, 'the same sentence, rewritten after a pushback');
-  const correction = '更正：要等 1/12 之後才查得到。';
+  const correction = '更正：要等 2/21 之後才查得到。';
   assert.equal(s.run({ payload: { stop_hook_active: true, last_assistant_message: correction } }).action, 'missed');
   const entries = s.read();
   assert.equal(entries.length, 2);
   assert.equal(entries[1].after_pushback, true);
-  assert.deepEqual(entries[1].sentences, ['更正：要等 1/12 之後才查得到。']);
+  assert.deepEqual(entries[1].sentences, ['更正：要等 2/21 之後才查得到。']);
 });
 
 test('the reply is redacted before it is split, so a key with a full stop in it is masked whole', () => {
   const key = 'om_live_fake。fakefakefake1234';
-  const s = setUp([{ user: 'x', id: 'p1' }, { say: `1/5 之後用 ${key} 再查一次。` }]);
+  const s = setUp([{ user: 'x', id: 'p1' }, { say: `明天再查 ${key} 明天再查一次。` }]);
   s.run({ secrets: [key] });
-  const text = JSON.stringify(s.read());
+  const entries = s.read();
+  // Split first, the full stop inside the key would cut it in two, and neither half would be masked.
+  assert.deepEqual(entries.map((e) => e.sentences), [['明天再查 [REDACTED] 明天再查一次。']]);
+  const text = JSON.stringify(entries);
   assert.doesNotMatch(text, /fakefakefake1234/);
   assert.doesNotMatch(text, /om_live_fake/);
 });
