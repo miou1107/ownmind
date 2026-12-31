@@ -1,6 +1,18 @@
 # OwnMind 檔案結構
 
-## 未發版修改（2026-12-23，AI 的結論跟查到的結果對不上時，要求 AI 回去查）
+## v1.33.28 修改（2026-12-31，AI 的結論跟查到的結果對不上時，要求 AI 回去查；更新兩個有高風險漏洞的套件）
+
+package.json, package-lock.json                          — version 1.33.28; js-yaml ^4.3.3
+README.md, docs/README.zh-TW.md, docs/README.ja.md       — current version v1.33.28
+
+### 更新兩個有高風險漏洞的套件
+
+scripts/update.sh, scripts/update.ps1                    — js-yaml floor 4.3.3 (GHSA-2xrw-5p2q-h55j), so machines already installed get it
+tests/dep-floor-guard.test.js                            — the 4.3.3 floor; a rule that repeats an alias in a mapping key is read in a 128 MB heap
+tests/archive-update-shared.test.js                      — the versions it quotes
+client/package-lock.json                                 — es-toolkit 1.54.0 (#245)
+
+### AI 的結論跟查到的結果對不上時，要求 AI 回去查
 
 shared/evidence-claims.js (new)                          — pure: findClaims (conclusions in Chinese and English; quotations, code, questions, conditions, headings and reported text are not), findSuspicions (contradiction, no-handoff-lookup, no-remote, local-only, not-rechecked; at most two; a turn that looked nothing up is not one), isLookup / isRemote / isHandoffLookup
 hooks/lib/turn-record.js (new)                           — readTurnRecord: the calls and results of the current turn and up to five earlier ones, read back to the user's message (2MB, then up to 32MB); says when the start was not found

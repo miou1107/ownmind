@@ -50,7 +50,7 @@ function buildArchive(release, { omitInstaller = false, extra = {}, tag = 'ok' }
     '.gitignore': 'node_modules/\n',
     'scripts/update.sh': [
       '#!/bin/bash',
-      'if needs_root_dep js-yaml 4.3.2; then',
+      'if needs_root_dep js-yaml 4.3.3; then',
       '  echo js-yaml',
       'fi',
       'if needs_root_dep node-machine-id 1.1.12; then',
@@ -242,7 +242,7 @@ describe('runArchiveUpdate', { skip: skipPosix }, () => {
     assert.equal(npmCalls.length, 2);
     assert.deepEqual(npmCalls[0].args, ['install', '-q', '--ignore-scripts']);
     assert.equal(npmCalls[0].opts.cwd, path.join(dir, '.next', 'mcp'));
-    assert.deepEqual(npmCalls[1].args.slice(0, 3), ['install', 'js-yaml@4.3.2', 'node-machine-id@1.1.12']);
+    assert.deepEqual(npmCalls[1].args.slice(0, 3), ['install', 'js-yaml@4.3.3', 'node-machine-id@1.1.12']);
     assert.ok(npmCalls[1].args.includes('--ignore-scripts'));
     assert.equal(npmCalls[1].opts.cwd, path.join(dir, '.next'));
 
