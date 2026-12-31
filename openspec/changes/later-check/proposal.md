@@ -70,7 +70,7 @@ back to September), replayed through the rules above: 3,271 replies, 114 with a 
 product rule described, something that had happened, an estimate of when a run ends); about 6
 could go either way. About a dozen of the true ones were for later the same day (今晚 23:30 後再看),
 where a card may be more than the person wants; that is for the next step to decide. No reply
-in those files had a card with a time: the description sentence shipped on 2026-12-29.
+in those files had a card with a time: the description sentence came with v1.33.27 (tagged 2026-12-30, Taipei).
 
 The rules were tuned on these same replies and on cases an independent review wrote, so the
 trial decides, not this count.
