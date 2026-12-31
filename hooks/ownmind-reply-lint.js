@@ -40,7 +40,9 @@
  *     source: 'reply-lint-hook',
  *     details: { action: 'violate', rule_code, rule_title, ... } }
  *
- * Always exit 0 (never block the AI flow).
+ * Exit codes: 0, or 2 to send the reply back to the AI with the reason on stderr. Two things send
+ * it back: the fourth wording violation of a session (below), and a conclusion the session's record
+ * does not back (hooks/lib/evidence-step.js). Any failure of this hook itself exits 0.
  *
  * Environment variables (test / opt-out):
  *   OWNMIND_REPLY_LINT_NO_NETWORK=1  Disable POST /api/activity/batch (test)
@@ -78,6 +80,13 @@ let localDateOnly = null;
 // has actually gone out on stdout.
 let clearDeliveredUpdateNotices = null;
 let deliveredUpdateNoticeCount = 0;
+/** How many of the queued notices, at the front, are update outcomes. */
+let deliveredUpdateNotices = 0;
+
+// What the evidence check wants the AI to do about this reply, sent by exitWith.
+let evidenceReason = null;
+// Set once evidence-step.js is loaded: keeps the notices a pushback cannot carry.
+let holdNotices = null;
 
 const NO_NETWORK = process.env.OWNMIND_REPLY_LINT_NO_NETWORK === '1';
 const DISABLED = process.env.OWNMIND_REPLY_LINT_DISABLE === '1';
@@ -288,6 +297,7 @@ async function main() {
     const { blocks, lineCount } = readUpdateNotices();
     if (blocks.length) {
       for (const block of blocks) queueUserNotice(block);
+      deliveredUpdateNotices = pendingUserNotices.length;
       // Every line read is consumed, including ones that parsed to nothing — leaving an
       // unshowable line behind would re-read it on every turn for the life of the machine.
       deliveredUpdateNoticeCount = lineCount;
@@ -323,6 +333,33 @@ async function main() {
       }
     }
   } catch { /* fail open: the compliance check must never block the user's work */ }
+
+  // === Evidence check ===
+  //
+  // Before the stop_hook_active return for the same reason as above: another hook's pushback sets
+  // that flag too. Its own once-per-message mark is what keeps it from looping.
+  // The reason is only held here; exitWith sends it, so whatever the checks below decide about the
+  // same reply travels with it in one pushback.
+  try {
+    if (complianceTranscript) {
+      const [{ holdNotices: hold, isAttended, runEvidenceCheck, takeHeldNotices }, { readJudgeConfig }] = await Promise.all([
+        import('./lib/evidence-step.js'), import('./lib/judge-config.js'),
+      ]);
+      const session = payload.session_id || 'unknown';
+      // Already in the spool from the turn that queued them, so not queued a second time.
+      pendingUserNotices.push(...takeHeldNotices(session));
+      holdNotices = (notices) => hold(session, notices);
+      const { cli, model } = readJudgeConfig();
+      if (isAttended()) ({ reason: evidenceReason } = await runEvidenceCheck({
+        payload,
+        transcriptPath: sanitizeTranscriptPath(payload.transcript_path),
+        assistantText: complianceTranscript.lastAssistantText,
+        cli,
+        model,
+        secrets: [readCredentials().apiKey],
+      }));
+    }
+  } catch { /* fail open, like every other check here */ }
 
   // stop_hook_active=true means this Stop was triggered by a previous hook block →
   // exit immediately to avoid an infinite loop (Claude Code Stop hook spec).
@@ -433,7 +470,9 @@ async function main() {
   let priorBlockCount = 0;
   try { priorBlockCount = readBlockCount(sessionId); } catch { /* swallow */ }
   const downgradeToWarning = reachedBlockThreshold && priorBlockCount >= BLOCK_DOWNGRADE_LIMIT;
-  const shouldHardBlock = reachedBlockThreshold && !downgradeToWarning;
+  // One pushback, one instruction: "rewrite it" and "do not resend it" cannot both be followed. The
+  // count stands, so the next wording violation still sends the reply back.
+  const shouldHardBlock = reachedBlockThreshold && !downgradeToWarning && !evidenceReason;
 
   // === Banner path (shown to the user) ===
   const banner = await formatBanner(violations, getClientVersion, {
@@ -907,6 +946,14 @@ function queueUserNotice(block) {
  * holds everywhere else in this file.
  */
 function exitWith(code) {
+  if (evidenceReason) {
+    try {
+      process.stderr.write(evidenceReason + '\n');
+      code = 2;
+      // Update notices keep their own queue, which only an exit 0 clears.
+      holdNotices?.(pendingUserNotices.slice(deliveredUpdateNotices));
+    } catch { /* nothing was sent back */ }
+  }
   if (code === 0 && pendingUserNotices.length) {
     try {
       process.stdout.write(JSON.stringify({ systemMessage: pendingUserNotices.join('\n') }));

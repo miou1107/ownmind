@@ -120,3 +120,6 @@ function removeOrphanedGitConfigs() {
 
 stripOwnMindEnv(process.env);
 isolateGitGlobalConfig(process.env);
+// A hook run by a test has nobody watching it, so the evidence check must not ask the developer's
+// own model about a fixture's wording. The one suite that tests the check sets this back to '1'.
+process.env.CLAUDE_CODE_SESSION_ATTENDED = '0';
