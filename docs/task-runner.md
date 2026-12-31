@@ -128,8 +128,9 @@ Never call ownmind_task_result_seen: nobody was told the result in this run.
   machine was off, a run handed it back, or no run was scheduled), so the mark gives no
   reason. A card deferred past its backup has no run left to take it: this mark is what shows
   it. A deferral moves `not_before`, so a deferred card is marked only 2 hours after its new
-  time. A run that dies holding the card keeps it claimed until the daily job hands it back
-  24 hours later; only then is it marked.
+  time. A run that dies holding the card keeps it claimed until the daily job (03:20
+  Asia/Taipei) finds it held for more than 24 hours and hands it back, so up to almost 48
+  hours; only then is it marked.
 
 ## What the person does
 

@@ -54,8 +54,9 @@ report (comment 8218329489). One PR for both: each is small, and both came out o
   among the cards that can be taken, oldest first. The project list is cut at fifty, so in a
   project with fifty or more older open or claimed cards the hook never receives it; init's
   query puts it first in SQL and has no such limit.
-- A run that dies holding the card keeps it claimed until the daily job hands it back after 24
-  hours; it is marked only then.
+- A run that dies holding the card keeps it claimed until the daily job (03:20 Asia/Taipei)
+  finds it held for more than 24 hours and hands it back, so up to almost 48 hours; it is
+  marked only then.
 
 ## Not in this change
 
