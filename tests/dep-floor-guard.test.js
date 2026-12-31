@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, copyFileSync,
 } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -405,29 +405,43 @@ test('the version each update script installs is at least the floor it checks', 
 });
 
 test('js-yaml floor covers every advisory that has motivated this guard', () => {
-  // Three of one shape, and the floor has to clear the newest, not the first:
+  // The floor has to clear the newest, not the first:
   //   4.3.0  CVE-2026-59869 / GHSA-52cp-r559-cp3m — quadratic CPU via merge-key chains
   //   4.3.1  the same shape in `!!omap` duplicate-key detection
   //   4.3.2  CVE-2026-84375 / GHSA-2883-xcg3-v3hh — the merge-key cap does not count
   //          empty mappings, so it never stops the walk it exists to stop
+  //   4.3.3  CVE-2026-162278 / GHSA-2xrw-5p2q-h55j — aliases repeated inside a sequence used
+  //          as a mapping key are joined into one string, whatever the schema
   //
   // This is the only assertion in the file tied to an advisory rather than to internal
   // consistency, and it sat at 4.3.0 through the 4.3.1 bump: the drift test above only
   // proves the scripts agree with package.json, so both later advisories could have
   // walked back in with every test still green.
   //
-  // Not reachable on today's code path — iron-rule-frontmatter.js loads with
-  // JSON_SCHEMA, which carries neither the merge nor the omap type — which is exactly
-  // why the floor needs a test rather than a memory.
+  // The first three are not reachable: iron-rule-frontmatter.js loads with JSON_SCHEMA,
+  // which carries neither the merge nor the omap type. The fourth is; the test below
+  // runs it through that file.
   const declared = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).dependencies;
   assert.ok(
-    satisfiesFloor(rangeFloor(declared['js-yaml']), '4.3.2'),
-    'package.json must require js-yaml >= 4.3.2',
+    satisfiesFloor(rangeFloor(declared['js-yaml']), '4.3.3'),
+    'package.json must require js-yaml >= 4.3.3',
   );
 
   const lock = JSON.parse(readFileSync(join(repoRoot, 'package-lock.json'), 'utf8'));
   assert.ok(
-    satisfiesFloor(lock.packages['node_modules/js-yaml'].version, '4.3.2'),
-    'package-lock.json must resolve js-yaml >= 4.3.2',
+    satisfiesFloor(lock.packages['node_modules/js-yaml'].version, '4.3.3'),
+    'package-lock.json must resolve js-yaml >= 4.3.3',
   );
+});
+
+test('a rule whose frontmatter repeats an alias in a mapping key does not eat the memory', () => {
+  // In its own process with a small heap: with js-yaml 4.3.2 this ends in a V8 out-of-memory
+  // abort, which no try/catch in the server or in a hook can stop.
+  const script = `
+    import { detectFrontmatter } from ${JSON.stringify(pathToFileURL(join(repoRoot, 'src', 'utils', 'iron-rule-frontmatter.js')).href)};
+    const aliases = Array(10000).fill('*a').join(', ');
+    const { frontmatter, parseError } = detectFrontmatter('---\\nbase: &a "' + 'a'.repeat(30000) + '"\\nmap:\\n  ? [' + aliases + ']\\n  : 1\\n---\\nbody');
+    console.log(parseError ?? 'read ' + Object.keys(frontmatter).join(' '));`;
+  const run = spawnSync(process.execPath, ['--max-old-space-size=128', '--input-type=module', '-e', script], { encoding: 'utf8', timeout: 60_000 });
+  assert.equal(run.stdout.trim(), 'read base map', run.stderr.slice(0, 300));
 });
