@@ -14,7 +14,9 @@
  *
  * Contract: never in the way. It waits at most ORIGIN_TIMEOUT_MS for the server, prints
  * nothing on stdout or stderr, and always exits 0. A failure leaves the card without an
- * origin and one line in ~/.ownmind/logs/<date>.jsonl — never the folder or machine itself.
+ * origin and one line `task_origin_failed` in ~/.ownmind/logs/<date>.jsonl; a success leaves
+ * one line `task_origin_recorded` there, with the card's id alone (issue #242: with neither
+ * line, the hook did not run or found no card). Never the folder or machine itself.
  */
 
 import fs from 'node:fs';
@@ -130,7 +132,7 @@ export async function recordOrigin(payload, {
   const url = `${String(creds.apiUrl).replace(/\/$/, '')}/api/tasks/${id}/origin`;
   try {
     const res = await put(url, creds.apiKey, origin, ORIGIN_TIMEOUT_MS);
-    if (res && res.status >= 200 && res.status < 300) return 'recorded';
+    if (res && res.status >= 200 && res.status < 300) { log('task_origin_recorded', { id }); return 'recorded'; }
     log('task_origin_failed', { reason: 'refused', status: res?.status ?? null, id });
     return 'refused';
   } catch (err) {

@@ -1,5 +1,20 @@
 # OwnMind 檔案結構
 
+## 未發版（2026-12-31，排程該做的任務卡過了時間還沒做完，對話開場會標出來；記下原對話成功時也留一行紀錄，issue #242）
+
+shared/task-body.js                                      — OVERDUE_AFTER_HOURS = 2
+src/routes/tasks.js                                      — overdue(): an open `auto` card OVERDUE_AFTER_HOURS past its not_before, by the database clock; every list carries `overdue` and `opened_by_me`
+src/routes/memory.js                                     — init's project cards carry `overdue` (this person's own cards only) with its not_before, and such a card comes first, before the cut to five
+hooks/lib/fetch-project-tasks.js                         — this person's overdue card first, before the ones they hold, the rest and the cut to five; it keeps `overdue` and its not_before; a colleague's is listed as before
+hooks/lib/render-session-context.js                      — an overdue card first, "overdue: its time … has passed and it is not done", and one line on what to do, nothing in an unattended run (no cause: it is not known)
+hooks/ownmind-task-origin.js                             — a recorded origin logs `task_origin_recorded` with the card's id alone
+mcp/index.js                                             — ownmind_task_list says what overdue and opened_by_me mean
+docs/task-runner.md                                      — two runs scheduled when the card is written, a main one and a backup inside the 2 hours; a run stops on "Task is not open"; the overdue mark
+tests/task-not-before.test.js                            — overdue in every list, the init lookup, the hook's order and cut, the session-start line, the guide
+tests/task-not-before-real-db.test.js                    — overdue by the database clock: not yet, marked, not for a card not marked auto, a colleague's marked but not by init, gone once taken, moved by a deferral; init lists it first
+tests/task-origin.test.js                                — a recorded origin logs the card's id and nothing of the conversation, folder or machine
+openspec/changes/overdue-auto-cards/ (new)               — proposal and tasks
+
 ## 未發版（2026-12-31，名稱裡有 task、disk 這類英文字時，不會再誤認成金鑰）
 
 shared/secret-detect.js                                  — NOT_IN_A_WORD: an `sk-` key does not start behind a letter, unless that letter closes something written as text (\n, \u003d, %3D, a terminal colour); used by both `sk-` rules (bug report 34)
