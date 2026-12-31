@@ -373,7 +373,7 @@ function checkInstallArtifacts(opts = {}) {
   return { ok: missing.length === 0, missing, checked };
 }
 
-module.exports = { ARTIFACTS, checkInstallArtifacts, configuredNodes };
+module.exports = { ARTIFACTS, checkInstallArtifacts, configuredNodes, gitHooksExpected };
 
 // CLI: used by install.sh at the end of a run. Exit 1 and name what is missing.
 if (require.main === module) {

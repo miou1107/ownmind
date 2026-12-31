@@ -570,6 +570,11 @@ function redactKey(text, apiKey) {
 
 async function checkGitHooks() {
   const dir = path.join(OWNMIND_DIR, 'git-hooks');
+  // The same answer the completeness list gives for these hooks.
+  const { gitHooksExpected } = require('./install-artifacts.cjs');
+  if (!gitHooksExpected({ ownmindDir: OWNMIND_DIR, platform: PLATFORM })) {
+    return pass('git_hooks', 'not installed: Git for Windows is missing; the daily update adds them once it is there');
+  }
   const expected = ['pre-commit', 'post-commit', 'commit-msg'];
   const missing = [];
   const notExec = [];

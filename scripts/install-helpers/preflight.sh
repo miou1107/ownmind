@@ -112,10 +112,14 @@ ownmind_preflight_failures() {
 # from an upgrade.
 ownmind_preflight_assert() {
   local stage="${1:-install}" failures count skip_git=0
-  # git is how a checkout is updated. An install from the release archive has no .git and never
-  # calls git, so on a Mac a missing git is not a failure there. Linux keeps its old behaviour.
-  if [ "$(uname -s 2>/dev/null)" = "Darwin" ] && [ ! -d "${OWNMIND_DIR:-$HOME/.ownmind}/.git" ]; then
-    skip_git=1
+  # git is how a checkout is updated. An install from the release archive (.release, or the journal
+  # of an update stopped part-way, and no .git) never calls git, so a missing git is not a failure
+  # there. On a Mac a first install does not need it either; on Linux that one still asks for it.
+  local dir="${OWNMIND_DIR:-$HOME/.ownmind}"
+  if [ ! -d "$dir/.git" ]; then
+    if [ "$(uname -s 2>/dev/null)" = "Darwin" ] || [ -f "$dir/.release" ] || [ -f "$dir/.swap-journal.json" ]; then
+      skip_git=1
+    fi
   fi
   # Filtered with the shell's own `read`, not an external tool: when a pipeline stage is missing
   # (a stripped PATH, a broken install) its output is empty, and an empty list reads as "ready".
