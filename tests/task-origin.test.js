@@ -427,7 +427,11 @@ describe('hooks/ownmind-task-origin.js — sends it once, and never in the way',
     const r = await recordOrigin(hookInput(mcpShape(toolText(created))), d.opts);
     assert.equal(r, 'recorded');
     assert.deepEqual(d.sent, [{ url: 'http://api.example.com/api/tasks/41/origin', key: 'k', body: ORIGIN, timeoutMs: 1500 }]);
-    assert.deepEqual(d.logged, []);
+    // Issue #242: a success says so too, with the card's id alone, so "no line" means the hook
+    // did not run or found no card. Never the conversation, the folder or the machine.
+    assert.deepEqual(d.logged, [{ event: 'task_origin_recorded', details: { id: 41 } }]);
+    const line = JSON.stringify(d.logged);
+    for (const v of [ORIGIN.session_id, ORIGIN.cwd, ORIGIN.machine]) assert.equal(line.includes(v), false, v);
   });
 
   it('no card: nothing sent, nothing logged', async () => {

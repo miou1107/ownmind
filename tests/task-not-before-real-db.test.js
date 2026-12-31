@@ -6,7 +6,7 @@ import express from 'express';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { startRealDb } from './helpers/real-db.js';
-import { MAX_DEFERS } from '../shared/task-body.js';
+import { MAX_DEFERS, OVERDUE_AFTER_HOURS } from '../shared/task-body.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -44,7 +44,7 @@ test('task cards that wait for their time, against a real database', async (t) =
     const dbModule = await import('../src/utils/db.js');
     const { query } = dbModule;
     pool = dbModule.default ?? null;
-    const { createTasksRouter, tooEarly, needsOwner } = await import('../src/routes/tasks.js');
+    const { createTasksRouter, tooEarly, needsOwner, overdue } = await import('../src/routes/tasks.js');
 
     db.psql(`INSERT INTO users (id, email, name, api_key, role) VALUES
       (1, 'member-6@example.com', 'member-6', 'key-1', 'user'), (2, 'vin@example.com', 'Vin', 'key-2', 'admin');`);
@@ -299,11 +299,40 @@ test('task cards that wait for their time, against a real database', async (t) =
     const start = src.indexOf('`', src.indexOf('const tr = await query(', src.indexOf('let tasksForProject')));
     const tpl = src.slice(start + 1, src.indexOf('`', start + 1));
     // eslint-disable-next-line no-new-func
-    const initSql = new Function('taskTooEarly', 'taskNeedsOwner', `return \`${tpl}\`;`)(tooEarly, needsOwner);
+    const initSql = new Function('taskTooEarly', 'taskNeedsOwner', 'taskOverdue', `return \`${tpl}\`;`)(tooEarly, needsOwner, overdue);
     await query("UPDATE tasks SET status = 'open', claimed_by = NULL, not_before = NOW() + INTERVAL '1 hour' WHERE id = $1", [A]);
     const init = (await query(initSql, ['daas', 1])).rows;
     assert.equal(init.at(-1).id, A);
     assert.equal(init.at(-1).too_early, true);
+
+    // Issue #242: overdue, by the database clock. An auto card still open OVERDUE_AFTER_HOURS
+    // after its time is marked; one not yet that far past, one not marked auto, and one held
+    // are not.
+    const O = (await call('POST', '/api/tasks', { project: 'daas', title: 'overdue IG', auto: true, not_before: taipei(3600e3) })).body.id;
+    const P = (await call('POST', '/api/tasks', { project: 'daas', title: 'by hand', not_before: taipei(3600e3) })).body.id;
+    const ago = (id, hours) => query(`UPDATE tasks SET not_before = NOW() - INTERVAL '${hours} hours' WHERE id = $1`, [id]);
+    await ago(O, OVERDUE_AFTER_HOURS - 0.5);
+    assert.equal((await listed(O)).overdue, false);
+    assert.equal((await listed(O)).too_early, false);
+    await ago(O, OVERDUE_AFTER_HOURS + 0.5);
+    await ago(P, OVERDUE_AFTER_HOURS + 0.5);
+    assert.equal((await listed(O)).overdue, true);
+    assert.equal((await listed(P)).overdue, false);
+    const mine = (await call('GET', '/api/tasks?mine=true&project=daas')).body.find((r) => r.id === O);
+    assert.equal(mine.overdue, true);
+    // Init lists it first, ahead of the card this person holds, so the cut to five keeps it.
+    await query("UPDATE tasks SET status = 'claimed', claimed_by = 1, claimed_at = NOW() WHERE id = $1", [ready.body.id]);
+    const first = (await query(initSql, ['daas', 1])).rows[0];
+    assert.equal(first.id, O);
+    assert.equal(first.overdue, true);
+    // Taken, it is no longer overdue; a deferral moves its time, so it is not overdue again
+    // until that new time is as far past.
+    assert.equal((await call('PUT', `/api/tasks/${O}/claim`, { session_id: 'late run', scheduled_run: true })).status, 200);
+    assert.equal((await query(`SELECT ${overdue('t')} AS o FROM tasks t WHERE id = $1`, [O])).rows[0].o, false);
+    const deferred = await call('PUT', `/api/tasks/${O}/drop`, { reason: 'not yet', retry_at: taipei(3600e3) });
+    assert.equal(deferred.status, 200);
+    assert.equal((await listed(O)).overdue, false);
+    assert.equal((await listed(O)).too_early, true);
   } finally {
     if (server) server.close();
     if (pool) await pool.end().catch(() => {});

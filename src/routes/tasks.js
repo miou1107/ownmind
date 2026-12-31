@@ -3,7 +3,7 @@ import { parseRowId } from '../utils/row-id.js';
 import { isAtLeast } from '../middleware/adminAuth.js';
 import {
   normalizeTaskCreate, normalizeTaskDone, normalizeTaskDefer, normalizeTaskReschedule, claimNote, reopenNote,
-  deferNote, deferLimitNote, rescheduleNote, CLAIM_TTL_HOURS, TASK_STATUSES, MAX_DEFERS,
+  deferNote, deferLimitNote, rescheduleNote, CLAIM_TTL_HOURS, TASK_STATUSES, MAX_DEFERS, OVERDUE_AFTER_HOURS,
   normalizeTaskOrigin, previewResult, ORIGIN_WINDOW_MINUTES, MAX_UNSEEN_RESULTS,
 } from '../../shared/task-body.js';
 import { CARD_PROJECT, CARD_TITLE_PREFIX } from './memory-consolidation.js';
@@ -64,6 +64,12 @@ function visibleWhere(alias, slot) {
  *                 marked `auto`), or when it is closed. A claim does not clear it (PR #243
  *                 review): a run that took the card and handed it straight back used to wipe
  *                 the mark, and the owner was never told.
+ *   overdue     — an `auto` card still open OVERDUE_AFTER_HOURS after its not_before: the run
+ *                 meant for it did not finish it. Why is not known (refused, the machine was
+ *                 off, handed back, never scheduled), so the mark says only that. A deferral
+ *                 moves not_before, so a card deferred to later is not overdue until that time
+ *                 has passed by as much; the cap clears not_before, so a card handed to its
+ *                 owner is needs_owner, not overdue.
  */
 export function tooEarly(a) {
   return `(${a}.status = 'open' AND ${a}.not_before IS NOT NULL AND ${a}.not_before > NOW())`;
@@ -71,7 +77,10 @@ export function tooEarly(a) {
 export function needsOwner(a) {
   return `(${a}.status = 'open' AND ${a}.auto = FALSE AND ${a}.not_before IS NULL AND ${a}.defer_count >= ${Number(MAX_DEFERS)})`;
 }
-const WAIT_COLUMNS = `t.not_before, t.defer_count, ${tooEarly('t')} AS too_early, ${needsOwner('t')} AS needs_owner`;
+export function overdue(a) {
+  return `(${a}.status = 'open' AND ${a}.auto = TRUE AND ${a}.not_before IS NOT NULL AND ${a}.not_before <= NOW() - INTERVAL '${Number(OVERDUE_AFTER_HOURS)} hours')`;
+}
+const WAIT_COLUMNS = `t.not_before, t.defer_count, ${tooEarly('t')} AS too_early, ${needsOwner('t')} AS needs_owner, ${overdue('t')} AS overdue`;
 
 const CARD_COLUMNS = `
   t.id, t.user_id, t.project, t.title, t.body, t.status, t.is_private, t.auto, t.links,

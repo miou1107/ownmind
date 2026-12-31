@@ -45,18 +45,22 @@ export async function fetchProjectTasks({ apiUrl, apiKey, project, fetchJson = g
     if (!Array.isArray(rows)) return null;
     // The server says whether a card is held by this account (`held_by_me`); the hook never
     // has to know its own id. Mine first, then the rest, at most five.
-    const mine = rows.filter((r) => r.held_by_me === true);
-    const others = rows.filter((r) => r.held_by_me !== true);
-    // Issue #242: the server says whether a card still waits for its time (`too_early`) or
-    // waits for its owner (`needs_owner`), by its own clock; each marker rides only when it
-    // applies.
-    const cards = [...mine, ...others].slice(0, MAX_CARDS).map((r) => ({
+    // Issue #242: an overdue card before all of them, so the cut to five never drops it.
+    const overdue = rows.filter((r) => r.overdue === true);
+    const rest = rows.filter((r) => r.overdue !== true);
+    const mine = rest.filter((r) => r.held_by_me === true);
+    const others = rest.filter((r) => r.held_by_me !== true);
+    // Issue #242: the server says whether a card still waits for its time (`too_early`),
+    // waits for its owner (`needs_owner`), or is past its time and not done (`overdue`), by
+    // its own clock; each marker rides only when it applies.
+    const cards = [...overdue, ...mine, ...others].slice(0, MAX_CARDS).map((r) => ({
       id: r.id,
       title: r.title,
       status: r.status,
       holder: r.held_by_me === true ? 'you' : (r.claimed_by ? (r.holder_name || null) : null),
       ...(r.too_early === true && r.not_before ? { not_before: r.not_before } : {}),
       ...(r.needs_owner === true ? { needs_owner: true } : {}),
+      ...(r.overdue === true && r.not_before ? { not_before: r.not_before, overdue: true } : {}),
     }));
     return { project, cards };
   } catch {

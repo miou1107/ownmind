@@ -902,7 +902,7 @@ const TOOLS = [
   },
   {
     name: "ownmind_task_list",
-    description: "Open and claimed task cards. Pass project to see a project's queue, mine=true for the cards this person owns or holds, or both for theirs in that project. Call this when the person says 'continue #N', 'what is queued', or 'pick a card'. A card with too_early=true waits until its not_before and cannot be claimed yet; one with needs_owner=true was deferred too many times and waits for its owner to decide.",
+    description: "Open and claimed task cards. Pass project to see a project's queue, mine=true for the cards this person owns or holds, or both for theirs in that project. Call this when the person says 'continue #N', 'what is queued', or 'pick a card'. A card with too_early=true waits until its not_before and cannot be claimed yet; one with needs_owner=true was deferred too many times and waits for its owner to decide; one with overdue=true was for a scheduled run and is still open 2 hours after its not_before, so tell the person.",
     inputSchema: {
       type: "object",
       properties: {
