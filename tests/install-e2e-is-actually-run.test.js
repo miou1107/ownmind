@@ -66,6 +66,18 @@ test('the clean-install test runs on all three platforms', () => {
   }
 });
 
+const UPGRADE_E2E_FILE = 'tests/manual-upgrade.e2e.mjs';
+
+test('the manual-upgrade test exists and a CI job runs it by name, on every platform', () => {
+  assert.ok(fs.existsSync(path.join(repoRoot, UPGRADE_E2E_FILE)),
+    `${UPGRADE_E2E_FILE} is gone; the only test that runs a manual upgrade is not running`);
+  const steps = (installJob()?.steps || []).filter((s) => typeof s.run === 'string');
+  const runner = steps.find((s) => s.run.includes(UPGRADE_E2E_FILE));
+  assert.ok(runner, `no step in the install job runs ${UPGRADE_E2E_FILE}`);
+  assert.ok(runner.if === undefined, `the step running ${UPGRADE_E2E_FILE} is conditional, so it can skip silently`);
+  assert.ok(!UPGRADE_E2E_FILE.endsWith('.test.js'), `${UPGRADE_E2E_FILE} would now run inside npm test`);
+});
+
 const ARCHIVE_E2E_FILE = 'tests/bootstrap-archive-mode.e2e.mjs';
 
 test('the archive-mode bootstrap test exists and a CI job runs it by name', () => {

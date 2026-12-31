@@ -105,6 +105,23 @@ OwnMind 記憶裡沒有、repo 裡也沒有。於是 v1.30.3（替判官選模�
    `hooks/lib/action-gate-cli.js` 各存一份，因為那條路是「node 整個跑不起來」，
    沒有 node 可以呼叫 `t()`。兩個檔案都刪掉了。
 
+## 改到安裝或升級，要從舊版真的升級一次才能說做好（2026-12-31 Vin：「你沒有用舊版升級，是不是該罰」）
+
+適用範圍：`install.*`、`scripts/update.*`、`scripts/interactive-upgrade.*`、`scripts/bootstrap.*`、`skills/`，以及任何要裝到同仁電腦上的檔案或套件。
+
+| # | 檢查 | 怎麼確認 |
+|---|---|---|
+| 1 | 新的技能檔或套件，有沒有放進 `scripts/update.sh` 和 `scripts/update.ps1`，也列進 `scripts/install-helpers/install-artifacts.cjs`？ | `tests/install-artifacts.test.js`，漏了就會失敗 |
+| 2 | 從裝著舊版的電腦升級之後，每一項都是新的嗎？ | `node --test tests/manual-upgrade.e2e.mjs` |
+| 3 | Windows 也真的跑過嗎？ | PR 的 `clean install / windows-latest` 通過。還沒通過之前，回報要寫「Windows 還沒實際跑過」 |
+| 4 | 顯示「升級完成」之前，程式有沒有檢查電腦上實際的檔案？ | 不能只看指令有沒有跑完 |
+
+**起因：** 2026-10-22 新增「整理記憶」技能時，AI 只放進每天的自動更新，漏了安裝和手動升級。
+同仁手動升級後看到「成功」，技能檔卻是舊的，套件也停在有安全漏洞的版本。這個問題存在兩個多月，直到同仁回報才發現。
+
+**根因：** 當時的測試只檢查程式裡有沒有寫到某一行，沒有一個測試從舊版真的升級，再檢查升級後的電腦。
+AI 把「測試全部通過」當成「同仁升級會成功」，沒有發現升級這一段根本沒有測到。
+
 ## 國際化專案規則（最高優先級）
 
 OwnMind 走向國際化服務、要做**雙軌國際化**。2026-05-26 Vin 拍板。詳細見 OwnMind 記憶 `project_498`（雙軌國際化專案規則）+ `project_482`（v1.20 i18n 路線 C）。

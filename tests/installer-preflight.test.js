@@ -360,6 +360,38 @@ describe('#98 every unmet requirement is reported in one pass', () => {
     assert.ok(names.includes('git'), `git was not reported: ${r.stdout}${r.stderr}`);
     assert.ok(names.includes('node'), `node was not reported: ${r.stdout}${r.stderr}`);
   });
+
+  it('Linux: an archive install is not stopped for git, and a checkout still is', {
+    skip: isWindows ? 'Windows has preflight.ps1; its own test is above' : false,
+  }, () => {
+    // An install unpacked from the release archive updates from the server and never calls git.
+    // Its manual upgrade was refused on Linux all the same, telling the person to install git.
+    // binDirWith, not stagedShell: its smoke run needs every tool to answer --version, and the
+    // BSD ones on a Mac do not. The .git case below is what proves git is really absent.
+    const bash = locate('bash');
+    const bin = binDirWith(['grep', 'tr', 'cat']);
+    assert.ok(bash && bin, 'could not build a PATH without git');
+    const gitErrors = (marker) => {
+      const dir = path.join(tempDir('om-preflight-linux-'), '.ownmind');
+      if (marker === '.git') fs.mkdirSync(path.join(dir, marker), { recursive: true });
+      else { fs.mkdirSync(dir, { recursive: true }); if (marker) fs.writeFileSync(path.join(dir, marker), 'v9.9.9\n'); }
+      const probe = path.join(tempDir('om-preflight-sh-'), 'probe.sh');
+      fs.writeFileSync(probe, [
+        'uname() { echo Linux; }',
+        `. "${toBashPath(path.join(repoRoot, 'scripts', 'install-helpers', 'preflight.sh'))}"`,
+        'ownmind_preflight_assert upgrade',
+        '',
+      ].join('\n'), 'utf8');
+      const r = spawnSync(bash, [toBashPath(probe)], { encoding: 'utf8', env: { PATH: bin, HOME: toBashPath(os.tmpdir()), OWNMIND_DIR: toBashPath(dir) } });
+      // node is absent too, so the check always has something to say: silence would prove nothing.
+      assert.match(r.stderr, /ERROR:preflight_missing_node/, r.stdout + r.stderr);
+      return /ERROR:preflight_missing_git/.test(r.stderr);
+    };
+    assert.equal(gitErrors('.release'), false, 'an archive install was told to install git');
+    assert.equal(gitErrors('.swap-journal.json'), false, 'an archive update stopped part-way was told to install git');
+    assert.equal(gitErrors('.git'), true, 'a checkout cannot be updated without git');
+    assert.equal(gitErrors(''), true, 'a first install on Linux still asks for git');
+  });
 });
 
 describe('#98 the assumptions the Windows check rests on', () => {

@@ -334,9 +334,11 @@ function buildRealArchive(workDir, release = 'v9.9.9', { optOut = true } = {}) {
 }
 
 /** Runs node with `args` on the simulated Mac; resolves with stdout and all output. */
-function runNode(mac, args, extraEnv = {}) {
+const runNode = (mac, args, extraEnv = {}) => runCommand(mac, 'node', args, extraEnv);
+
+function runCommand(mac, command, args, extraEnv = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn('node', args, { cwd: mac.home, env: { ...mac.env, ...extraEnv } });
+    const child = spawn(command, args, { cwd: mac.home, env: { ...mac.env, ...extraEnv } });
     let stdout = '';
     let out = '';
     child.stdout.on('data', (c) => { stdout += c; out += c; });
@@ -405,6 +407,34 @@ test('no git: the REAL install.sh runs to the end on the unpacked release, and t
 
     const again = await runNode(mac, [path.join(dir, 'shared', 'archive-update-cli.mjs')]);
     assert.equal(again.stdout.trim(), 'CURRENT v9.9.10', again.out);
+
+    // Already on the server's release, with parts missing (bug report #35): the archive update has
+    // nothing to replace, and the manual upgrade must still repair them before it says complete.
+    const skill = path.join(mac.home, '.claude', 'skills', 'ownmind-consolidate', 'SKILL.md');
+    const jsYaml = path.join(dir, 'node_modules', 'js-yaml');
+    const breakParts = () => {
+      fs.writeFileSync(skill, 'the previous version\n');
+      fs.rmSync(jsYaml, { recursive: true });
+      fs.rmSync(path.join(dir, 'node_modules', '.package-lock.json'), { force: true });
+    };
+    const upgrade = (env) => runCommand(mac, 'bash', [path.join(dir, 'scripts', 'interactive-upgrade.sh')], env);
+
+    breakParts();
+    const offline = await upgrade({
+      npm_config_registry: 'http://127.0.0.1:9/', npm_config_fetch_retries: '0', npm_config_cache: path.join(mac.home, 'empty-npm-cache'),
+    });
+    assert.match(offline.out, /Already on the server's release/, offline.out.slice(-4000));
+    assert.ok(!fs.existsSync(jsYaml), 'js-yaml was installed after all, so this proves nothing');
+    assert.notEqual(offline.status, 0, offline.out.slice(-4000));
+    assert.match(offline.out, /^ERROR:install_incomplete:/m);
+    assert.doesNotMatch(offline.out, /Upgrade complete/);
+
+    fs.writeFileSync(skill, 'the previous version\n');
+    const repaired = await upgrade({ npm_config_cache: path.join(os.homedir(), '.npm') });
+    assert.equal(repaired.status, 0, repaired.out.slice(-4000));
+    assert.match(repaired.out, /^OK:done:Upgrade complete/m);
+    assert.ok(fs.readFileSync(skill).equals(fs.readFileSync(path.join(dir, 'skills', 'ownmind-consolidate.md'))), 'the skill is still the older text');
+    assert.ok(fs.existsSync(path.join(jsYaml, 'package.json')), 'js-yaml was not repaired');
   } finally {
     fixture.serveReal = false;
     fixture.realRelease = 'v9.9.9';

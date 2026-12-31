@@ -68,7 +68,8 @@ function Send-UpdateBeacon {
     }
   } catch { }
 }
-Send-UpdateBeacon -Trigger 'update_started'
+# install.ps1 runs this script near its end and reports for itself; see OWNMIND_SYNC_FROM_INSTALLER there.
+if ($env:OWNMIND_SYNC_FROM_INSTALLER -ne '1') { Send-UpdateBeacon -Trigger 'update_started' }
 
 Write-Host "OwnMind sync (light path)"
 Write-Host "─────────────────────────────────────────────"
@@ -701,7 +702,8 @@ if (Test-Path $MigrateUrl) {
 }
 
 $SelfCheck = Join-Path $OwnMindDir "scripts\install-helpers\self-check.cjs"
-if (Test-Path $SelfCheck) {
+# An installer that ran this script checks the machine itself, right after it.
+if (($env:OWNMIND_SYNC_FROM_INSTALLER -ne '1') -and (Test-Path $SelfCheck)) {
   try {
     Start-Process -FilePath "node" `
       -ArgumentList @($SelfCheck, "--trigger=auto_update", "--quick") `

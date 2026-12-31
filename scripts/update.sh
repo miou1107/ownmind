@@ -81,7 +81,8 @@ send_update_beacon() {
   mkdir -p "$spool_dir" 2>/dev/null || return
   printf '%s\n' "$body" >> "${spool_dir}/.upload-spool.jsonl" 2>/dev/null || true
 }
-send_update_beacon 'update_started'
+# install.sh runs this script near its end and reports for itself; see OWNMIND_SYNC_FROM_INSTALLER there.
+[ "${OWNMIND_SYNC_FROM_INSTALLER:-}" = 1 ] || send_update_beacon 'update_started'
 
 echo "OwnMind sync (light path)"
 echo "─────────────────────────────────────────────"
@@ -701,7 +702,8 @@ fi
 # `--quick` drops the one check that scans every local database. Fire-and-forget, in the
 # background, never blocking the update.
 SELF_CHECK="$OWNMIND_DIR/scripts/install-helpers/self-check.cjs"
-if [ -f "$SELF_CHECK" ]; then
+# An installer that ran this script checks the machine itself, right after it.
+if [ "${OWNMIND_SYNC_FROM_INSTALLER:-}" != 1 ] && [ -f "$SELF_CHECK" ]; then
   (node "$SELF_CHECK" --trigger=auto_update --quick >/dev/null 2>&1 &) || true
 fi
 

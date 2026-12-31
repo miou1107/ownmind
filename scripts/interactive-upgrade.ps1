@@ -233,6 +233,19 @@ if (Test-Path $preflightHelper) {
 
 $apiKey = ""
 $apiUrl = ""
+# Set by step 4 when the installer ran to the end with parts missing; read before "Upgrade complete".
+$script:InstallIncomplete = $false
+
+# The daily sync, then the completeness list: for the two paths below that do not run the installer.
+# update.ps1 reports success whatever its steps did, so the machine is asked (bug report #35).
+function Test-SyncComplete {
+  $env:OWNMIND_SYNC_FROM_INSTALLER = '1'
+  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $OwnMindDir "scripts\update.ps1") 2>&1 | Out-File -Append $LogFile -Encoding utf8
+  Remove-Item Env:OWNMIND_SYNC_FROM_INSTALLER -ErrorAction SilentlyContinue
+  & node (Join-Path $OwnMindDir "scripts\install-helpers\install-artifacts.cjs") --ownmind-dir $OwnMindDir --home $HOME 2>&1 | Out-File -Append $LogFile -Encoding utf8
+  return ($LASTEXITCODE -eq 0)
+}
+
 if ($ArchiveMode) {
   # --- 1-4 (archive install). The update stages the new release in $OwnMindDir\.next and swaps
   # code entries only (mcp, hooks, scripts, ...); runtime\ (where node.exe may be running) and
@@ -262,6 +275,12 @@ if ($ArchiveMode) {
     OK "archive_update" "Updated $archiveRelease -> $($Matches[1]); install.ps1 re-ran from the new release"
   } elseif ($archiveResult -match '^CURRENT (.+)$') {
     OK "archive_update" "Already on the server's release ($($Matches[1]))"
+    # Nothing was replaced, so no installer ran: repair what an earlier run left missing or old.
+    if (Test-SyncComplete) { OK "install" "Skills, hooks and packages are up to date" }
+    else {
+      $script:InstallIncomplete = $true
+      Step "install" "Parts are missing or out of date - see $LogFile"
+    }
   } elseif ($archiveResult -match '^FAILED (swap_pending|swap)$') {
     # Part of the code may already be swapped; the journal lets the next run continue from there.
     Report-Error -Kind "upgrade_file_locked" -Detail "archive swap stopped: $(Get-LastLogLines $LogFile)" -ContextFile $LogFile
@@ -487,7 +506,13 @@ if (Test-Path $claudeSettings) {
 if (-not (Test-Path $installScript)) {
   Step "install" "install.ps1 not found; skipping (structure abnormal, reinstall recommended)"
 } elseif ([string]::IsNullOrEmpty($apiKey) -or [string]::IsNullOrEmpty($apiUrl)) {
-  Step "install" "No existing credentials; skipping install.ps1 re-run (skill/hook synced by update.sh)"
+  # This used to say the sync had run and run nothing (bug report #35).
+  Step "install" "No existing credentials; running scripts\update.ps1 instead of install.ps1 to sync skills + hooks"
+  if (Test-SyncComplete) { OK "install" "update.ps1 complete" }
+  else {
+    $script:InstallIncomplete = $true
+    Step "install" "update.ps1 finished but parts are missing or out of date - see $LogFile"
+  }
 } else {
   # The key through the environment (install.ps1 reads OWNMIND_API_KEY when given no
   # arguments), not the command line. The URL travels the same way, since it is positional.
@@ -496,19 +521,31 @@ if (-not (Test-Path $installScript)) {
   # An upgrade must not pop the "memory has loaded" notification that a first install gets.
   $env:OWNMIND_SKIP_FIRST_LOAD_WATCH = '1'
   & powershell -ExecutionPolicy Bypass -File $installScript 2>&1 | Out-File -Append $LogFile -Encoding utf8
+  $installStatus = $LASTEXITCODE
   Remove-Item Env:OWNMIND_API_KEY, Env:OWNMIND_API_URL, Env:OWNMIND_SKIP_FIRST_LOAD_WATCH -ErrorAction SilentlyContinue
-  if ($LASTEXITCODE -ne 0) {
+  # Exit 2: it ran to the end and found parts missing. No Rollback, for the reason
+  # interactive-upgrade.sh gives: it restores the code only, under configuration already rewritten.
+  if ($installStatus -eq 2) {
+    $script:InstallIncomplete = $true
+    Report-Error -Kind "install_incomplete" -Detail "install.ps1 exited 2 (parts missing or out of date); not rolled back: $(Get-LastLogLines $LogFile)" -ContextFile $LogFile
+    Step "install" "Installation finished but is incomplete - see $LogFile. Not rolled back"
+  } elseif ($installStatus -ne 0) {
     Pop-Location
     Rollback
     Fail "install" "install.ps1 failed (see $LogFile); $(RollbackNote)"
+  } else {
+    OK "install" "Setup complete"
   }
-  OK "install" "Setup complete"
 }
 } # end of steps 1-4 for a git checkout (ARCHIVE_MODE off)
 
 # --- 5. Re-register Task Scheduler ---
 $taskScript = Join-Path $OwnMindDir "scripts\windows\register-scanner-task.ps1"
-if (Test-Path $taskScript) {
+if (Test-Path (Join-Path $OwnMindDir ".no-usage-scanner")) {
+  # The owner turned usage collection off (issue #200): install.ps1 and the daily repair both
+  # leave the task alone for this file, and this step used to register it again.
+  Step "reschedule" "Usage collection is turned off (.no-usage-scanner); no scheduled task registered"
+} elseif (Test-Path $taskScript) {
   Step "reschedule" "Re-registering Task Scheduler"
   & powershell -ExecutionPolicy Bypass -File $taskScript 2>&1 | Out-File -Append $LogFile -Encoding utf8
   if ($LASTEXITCODE -eq 0) { OK "reschedule" "Task Scheduler re-registered" }
@@ -634,6 +671,12 @@ try {
   OK "sweep" "Old backup sweep complete"
 } catch {
   Step "sweep" "Sweep skipped (error: $($_.Exception.Message))"
+}
+
+# Bug report #35: this used to say "Upgrade complete" whatever step 4 had found.
+if ($script:InstallIncomplete) {
+  Write-Host "FIX:retry_upgrade:powershell -ExecutionPolicy Bypass -File ~/.ownmind/scripts/bootstrap.ps1"
+  Fail "install_incomplete" "Version $Version is in place, but some parts are missing or out of date (named in $LogFile). Run the upgrade again"
 }
 
 if ($ArchiveMode -and -not $ArchiveSwapped) {

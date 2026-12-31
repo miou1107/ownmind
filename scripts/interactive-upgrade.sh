@@ -130,6 +130,8 @@ STEP "check" "Checking OwnMind directory"
 # contains the literal ARCHIVE_MODE.
 ARCHIVE_MODE=0
 ARCHIVE_SWAPPED=0
+# Set by step 4 when the installer ran to the end with parts missing; read before "Upgrade complete".
+INSTALL_INCOMPLETE=0
 # A swap journal without .release counts too: an update stopped part-way is resumed here.
 if [ ! -e "${OWNMIND_DIR}/.git" ] && { [ -f "${OWNMIND_DIR}/.release" ] || [ -f "${OWNMIND_DIR}/.swap-journal.json" ]; }; then ARCHIVE_MODE=1; fi
 [ "${ARCHIVE_MODE}" = "1" ] || [ -d "${OWNMIND_DIR}/.git" ] || FAIL "no_git" "${OWNMIND_DIR} is not a git repo; cannot upgrade"
@@ -171,6 +173,15 @@ read_settings_creds() {
   API_URL=$(echo "${creds}" | sed -n '2p')
 }
 
+# The daily sync, then the completeness list: for the two paths below that do not run the installer.
+# update.sh reports success whatever its steps did, so the machine is asked (bug report #35).
+# Returns 0 when nothing is missing, 1 when update.sh itself failed, 2 when parts are missing.
+sync_and_check() {
+  OWNMIND_SYNC_FROM_INSTALLER=1 bash "${OWNMIND_DIR}/scripts/update.sh" >>"${LOG_FILE}" 2>&1 || return 1
+  node "${OWNMIND_DIR_WIN}/scripts/install-helpers/install-artifacts.cjs" \
+    --ownmind-dir "${OWNMIND_DIR_WIN}" --home "$(to_win_path "${HOME}")" >>"${LOG_FILE}" 2>&1 || return 2
+}
+
 if [ "${ARCHIVE_MODE}" = "1" ]; then
   # --- 1-4 (archive install). The update stages the new release in ${OWNMIND_DIR}/.next and then
   # swaps code entries only (mcp, hooks, scripts, ...); runtime/ and every other piece of
@@ -201,7 +212,14 @@ if [ "${ARCHIVE_MODE}" = "1" ]; then
       ARCHIVE_SWAPPED=1
       OK "archive_update" "Updated ${ARCHIVE_RELEASE} -> ${ARCHIVE_RESULT#UPDATED }; install.sh re-ran from the new release" ;;
     CURRENT*)
-      OK "archive_update" "Already on the server's release (${ARCHIVE_RESULT#CURRENT })" ;;
+      OK "archive_update" "Already on the server's release (${ARCHIVE_RESULT#CURRENT })"
+      # Nothing was replaced, so no installer ran: repair what an earlier run left missing or old.
+      if sync_and_check; then
+        OK "install" "Skills, hooks and packages are up to date"
+      else
+        INSTALL_INCOMPLETE=1
+        STEP "install" "Parts are missing or out of date — see ${LOG_FILE}"
+      fi ;;
     "FAILED swap_pending"|"FAILED swap")
       report_error "upgrade_file_locked" "archive swap stopped: $(last_log_lines "${LOG_FILE}")" "${LOG_FILE}"
       FAIL "file_locked" "Files in ${OWNMIND_DIR} are in use by another process (likely Claude Code); the update stopped and the next run continues where it stopped. Close Claude Code completely, then re-run upgrade." ;;
@@ -406,8 +424,13 @@ if [ -z "${API_KEY}" ] || [ -z "${API_URL}" ]; then
   STEP "install" "No existing credentials; skipping install.sh re-run (skill/hook synced by update.sh)"
   STEP "install_fallback" "Running scripts/update.sh to sync skills + hooks"
   cd "${OWNMIND_DIR}"
-  if bash scripts/update.sh >>"${LOG_FILE}" 2>&1; then
+  sync_status=0
+  sync_and_check || sync_status=$?
+  if [ "${sync_status}" -eq 0 ]; then
     OK "install" "update.sh complete (scheduler not re-registered; run install.sh manually if needed)"
+  elif [ "${sync_status}" -eq 2 ]; then
+    INSTALL_INCOMPLETE=1
+    STEP "install" "update.sh finished but parts are missing or out of date — see ${LOG_FILE}"
   else
     rollback
     FAIL "install" "scripts/update.sh also failed; $(rollback_note)"
@@ -429,6 +452,7 @@ else
     OK "install" "Setup complete"
   elif [ "${install_status}" -eq 2 ]; then
     report_error "install_incomplete" "install.sh exited 2 (artifacts missing); not rolled back: $(last_log_lines "${LOG_FILE}")" "${LOG_FILE}"
+    INSTALL_INCOMPLETE=1
     STEP "install" "Installation finished but is incomplete — see ${LOG_FILE}. Not rolled back (rollback cannot create the missing parts). Re-run: bash ~/.ownmind/scripts/bootstrap.sh"
   else
     rollback
@@ -542,6 +566,14 @@ else
   find "${HOME}" -maxdepth 1 -type d -name '.ownmind.bak.*' -mtime +"${RETENTION_DAYS}" -exec rm -rf {} + 2>/dev/null || true
 fi
 OK "sweep" "Old backup sweep complete"
+
+# Bug report #35: this used to say "Upgrade complete" whatever step 4 had found. The self-check
+# runs first because FAIL exits; it is what tells the server which parts are missing.
+if [ "${INSTALL_INCOMPLETE}" = "1" ]; then
+  node "${OWNMIND_DIR}/scripts/install-helpers/self-check.cjs" --trigger=post_upgrade || true
+  echo "FIX:retry_upgrade:bash ~/.ownmind/scripts/bootstrap.sh"
+  FAIL "install_incomplete" "Version ${VERSION} is in place, but some parts are missing or out of date (named in ${LOG_FILE}). Run the upgrade again"
+fi
 
 if [ "${ARCHIVE_MODE}" = "1" ] && [ "${ARCHIVE_SWAPPED}" != "1" ]; then
   OK "done" "Upgrade complete -> version ${VERSION} (already the server's release; nothing replaced)"

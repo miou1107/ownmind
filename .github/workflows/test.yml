@@ -89,10 +89,10 @@ jobs:
   install:
     name: clean install / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    # Above the sum of the step limits below (15 + 15 + 20 + 25 = 75) plus checkout, setup and
+    # Above the sum of the step limits below (15 + 15 + 15 + 20 + 25 = 90) plus checkout, setup and
     # npm ci, so a slow run stops on the step that is slow and says which one, instead of the
     # whole job being cancelled with no message.
-    timeout-minutes: 90
+    timeout-minutes: 105
     strategy:
       fail-fast: false
       matrix:
@@ -105,6 +105,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --test --test-timeout=900000 tests/install-clean-machine.e2e.mjs
+        timeout-minutes: 15
+      # The upgrade a person runs, from an older machine: interactive-upgrade.ps1 under Windows
+      # PowerShell on the Windows leg, interactive-upgrade.sh on the other two.
+      - run: node --test --test-timeout=900000 tests/manual-upgrade.e2e.mjs
         timeout-minutes: 15
       - run: node --test --test-timeout=900000 tests/bootstrap-archive-mode.e2e.mjs
         timeout-minutes: 15

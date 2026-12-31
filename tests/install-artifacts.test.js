@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -224,6 +224,194 @@ describe('install-artifacts CLI (this is what install.sh calls)', () => {
         { encoding: 'utf8', env: { ...process.env, HOME: '/nonexistent-home-for-this-test' } });
       assert.match(out, /install complete/);
     } finally { h.cleanup(); }
+  });
+});
+
+/**
+ * Bug report #35: a manual upgrade said it succeeded while the consolidation skill still held
+ * the previous version's text and js-yaml stayed below its security floor. The skills were
+ * either not on this list or only checked for existing, and existing is not current.
+ */
+describe('a part left behind by an older version does not count as installed', () => {
+  const SKILLS = {
+    memory_skill: 'ownmind-memory', upgrade_skill: 'ownmind-upgrade', consolidate_skill: 'ownmind-consolidate',
+  };
+  const ROOT_DEPS = { js_yaml: ['js-yaml', '4.3.3', '4.3.2'], node_machine_id: ['node-machine-id', '1.1.12', '1.1.11'] };
+
+  /** A complete home whose checkout ships skill texts and declares root dependency floors. */
+  function makeCurrentHome() {
+    const h = makeHome();
+    mkdirSync(join(h.ownmindDir, 'skills'), { recursive: true });
+    mkdirSync(join(h.ownmindDir, 'scripts', 'install-helpers'), { recursive: true });
+    for (const name of Object.values(SKILLS)) {
+      writeFileSync(join(h.ownmindDir, 'skills', `${name}.md`), `current text of ${name}\n`);
+      writeFileSync(join(h.home, '.claude', 'skills', name, 'SKILL.md'), `current text of ${name}\n`);
+    }
+    const dependencies = {};
+    for (const [pkg, floor] of Object.values(ROOT_DEPS)) {
+      dependencies[pkg] = `^${floor}`;
+      setInstalled(h, pkg, floor);
+    }
+    writeFileSync(join(h.ownmindDir, 'package.json'), JSON.stringify({ version: '9.9.9', dependencies }));
+    return h;
+  }
+  const setInstalled = (h, pkg, version) => {
+    const dir = join(h.ownmindDir, 'node_modules', pkg);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: pkg, version }));
+  };
+  const missingIds = (h) => checkInstallArtifacts({ home: h.home, ownmindDir: h.ownmindDir }).missing.map((m) => m.id);
+
+  it('passes when every skill and root dependency is current', () => {
+    const h = makeCurrentHome();
+    try { assert.deepEqual(missingIds(h), []); } finally { h.cleanup(); }
+  });
+
+  for (const [id, name] of Object.entries(SKILLS)) {
+    it(`reports ${name} when it is absent, and when it holds an older text`, () => {
+      const h = makeCurrentHome();
+      const file = join(h.home, '.claude', 'skills', name, 'SKILL.md');
+      try {
+        writeFileSync(file, 'the previous version\n');
+        assert.deepEqual(missingIds(h), [id], 'an older text must not pass');
+        rmSync(file);
+        assert.deepEqual(missingIds(h), [id], 'an absent skill must not pass');
+      } finally { h.cleanup(); }
+    });
+  }
+
+  for (const [id, [pkg, , older]] of Object.entries(ROOT_DEPS)) {
+    it(`reports ${pkg} when it is absent, and when it is below the floor package.json declares`, () => {
+      const h = makeCurrentHome();
+      try {
+        setInstalled(h, pkg, older);
+        assert.deepEqual(missingIds(h), [id], 'a version below the floor must not pass');
+        rmSync(join(h.ownmindDir, 'node_modules', pkg), { recursive: true });
+        assert.deepEqual(missingIds(h), [id], 'an absent package must not pass');
+      } finally { h.cleanup(); }
+    });
+  }
+
+  it('accepts a root dependency newer than the floor', () => {
+    const h = makeCurrentHome();
+    try {
+      setInstalled(h, 'js-yaml', '4.10.0');
+      assert.deepEqual(missingIds(h), []);
+    } finally { h.cleanup(); }
+  });
+
+  it('checks every skill this repository ships', () => {
+    // The consolidation skill was added to update.* and forgotten everywhere else. A new skill
+    // file turns this red until the list has it, and the list turns the installers red until
+    // something installs it.
+    const dir = new URL('../skills/', import.meta.url);
+    const shipped = readdirSync(dir).filter((f) => /^ownmind-.*\.md$/.test(f)
+      && /^---\r?\nname:/.test(readFileSync(new URL(f, dir), 'utf8'))).map((f) => f.replace(/\.md$/, ''));
+    assert.ok(shipped.length >= 3, `found only ${shipped}`);
+    const paths = ARTIFACTS.flatMap((a) => a.locate({ home: '/h', ownmindDir: '/h/.ownmind' })).map((p) => p.replace(/\\/g, '/'));
+    for (const s of shipped) assert.ok(paths.some((p) => p.endsWith(`/skills/${s}/SKILL.md`)), `${s} is not on the list`);
+  });
+
+  it('checks every skill update.sh and update.ps1 install, and every root dependency they gate', () => {
+    // The list and the two sync scripts name the same parts. A skill added to the scripts alone
+    // would be the consolidation skill again: shipped, synced daily, and checked by nothing.
+    const ctx = { home: '/h', ownmindDir: '/h/.ownmind' };
+    const paths = ARTIFACTS.flatMap((a) => a.locate(ctx)).map((p) => p.replace(/\\/g, '/'));
+    for (const script of ['../scripts/update.sh', '../scripts/update.ps1']) {
+      const src = readFileSync(new URL(script, import.meta.url), 'utf8');
+      const skills = new Set([...src.matchAll(/skills[\\/](ownmind-[a-z]+)[\\/]SKILL\.md/g)].map((m) => m[1]));
+      const deps = new Set([...src.matchAll(/^if (?:needs_root_dep |\(Test-RootDepNeeded -Package ")([a-z-]+)/gm)].map((m) => m[1]));
+      assert.ok(skills.size >= 3 && deps.size >= 2, `${script}: found ${[...skills]} / ${[...deps]}`);
+      for (const s of skills) assert.ok(paths.some((p) => p.endsWith(`/skills/${s}/SKILL.md`)), `${s} is not on the list`);
+      for (const d of deps) assert.ok(paths.some((p) => p.endsWith(`/node_modules/${d}/package.json`)), `${d} is not on the list`);
+    }
+  });
+});
+
+describe('git hooks on a Windows machine without sh.exe', () => {
+  // install.ps1 skips them there on purpose, because a hook that cannot run breaks every commit,
+  // and leaves .hooks-path-pending so the daily sync installs them once Git for Windows is there.
+  const hookIds = (platform, { pending }) => {
+    const h = makeHome({ omit: ['git_hooks', 'git_merge_hook'] });
+    try {
+      if (pending) touch(join(h.ownmindDir, 'git-hooks', '.hooks-path-pending'));
+      return checkInstallArtifacts({ home: h.home, ownmindDir: h.ownmindDir, platform })
+        .missing.map((m) => m.id).filter((id) => id.startsWith('git_'));
+    } finally { h.cleanup(); }
+  };
+
+  it('does not call the install incomplete for hooks the installer skipped', () => {
+    assert.deepEqual(hookIds('win32', { pending: true }), []);
+  });
+  it('still reports them when the installer did not say it skipped them', () => {
+    assert.deepEqual(hookIds('win32', { pending: false }), ['git_hooks', 'git_merge_hook']);
+  });
+  it('still reports them elsewhere: install.sh installs them and only the path is pending', () => {
+    assert.deepEqual(hookIds('darwin', { pending: true }), ['git_hooks', 'git_merge_hook']);
+  });
+});
+
+/**
+ * The same bug, one level up: the daily sync (update.*) was the only thing that installed those
+ * parts, and neither the installer nor the manual upgrade ran it.
+ */
+describe('the installers run the daily sync, then check, then say they finished', () => {
+  const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const code = (src) => src.split('\n').map((l) => (/^\s*#/.test(l) ? '' : l)).join('\n');
+  const order = (src, ...patterns) => patterns.map((p) => {
+    const at = src.search(p);
+    assert.ok(at >= 0, `not found: ${p}`);
+    return at;
+  });
+  const ascending = (list) => list.every((n, i) => i === 0 || list[i - 1] < n);
+
+  it('install.sh: update.sh, the artifact check, the completion banner, in that order', () => {
+    const at = order(code(read('install.sh')),
+      /OWNMIND_SYNC_FROM_INSTALLER=1 bash "\$OWNMIND_DIR\/scripts\/update\.sh"/,
+      /node "\$ARTIFACT_CHECK"/, /echo "OwnMind installation complete"/);
+    assert.ok(ascending(at), `out of order: ${at}`);
+  });
+
+  it('install.ps1: update.ps1, the artifact check, exit 2, the completion banner, in that order', () => {
+    const at = order(code(read('install.ps1')),
+      /\$env:OWNMIND_SYNC_FROM_INSTALLER = '1'/, /& powershell [^\n]*-File \$SyncScript/,
+      /& node \$ArtifactCheck /, /ERROR:install_incomplete:/, /^\s*exit 2$/m,
+      /Write-Host "OwnMind installation complete"/);
+    assert.ok(ascending(at), `out of order: ${at}`);
+  });
+
+  it('interactive-upgrade.ps1 does not roll back on exit 2, and still does on any other failure', () => {
+    const src = code(read('scripts/interactive-upgrade.ps1'));
+    const two = /if \(\$installStatus -eq 2\) \{([\s\S]*?)\n  \} elseif \(\$installStatus -ne 0\) \{([\s\S]*?)\n  \}/.exec(src);
+    assert.ok(two, 'the exit-2 branch was not found');
+    assert.doesNotMatch(two[1], /\bRollback\b/, 'rollback cannot create the missing parts');
+    assert.match(two[2], /^\s*Rollback$/m);
+  });
+
+  it('neither upgrade script says "Upgrade complete" when a part is missing', () => {
+    const ps1 = code(read('scripts/interactive-upgrade.ps1'));
+    const sh = code(read('scripts/interactive-upgrade.sh'));
+    assert.ok(ascending(order(ps1, /if \(\$script:InstallIncomplete\) \{/, /Fail "install_incomplete"/, /OK "done"/)));
+    assert.ok(ascending(order(sh, /if \[ "\$\{INSTALL_INCOMPLETE\}" = "1" \]; then/, /FAIL "install_incomplete"/, /OK "done"/)));
+  });
+
+  it('without stored credentials both upgrade scripts run the sync they say they ran', () => {
+    // Whether it works is manual-upgrade.e2e.mjs's to say, on both.
+    assert.match(code(read('scripts/interactive-upgrade.sh')), /^\s*sync_and_check \|\| sync_status=\$\?$/m);
+    assert.match(code(read('scripts/interactive-upgrade.ps1')), /if \(Test-SyncComplete\) \{ OK "install" "update\.ps1 complete" \}/);
+  });
+
+  it('install.ps1 loads the error reporter into the script, not into a function that then returns', () => {
+    // Dot-sourcing inside a function defines Report-Error in that function's scope only, so the
+    // empty stand-in at the top of the script kept answering and nothing was ever sent.
+    const src = code(read('install.ps1'));
+    assert.match(src, /^\s*if \(Test-Path \$ReportErrorHelper\) \{ \. \$ReportErrorHelper \}$/m);
+    assert.doesNotMatch(src, /Maybe-LoadReportError/);
+  });
+
+  it('a manual upgrade on Windows leaves usage collection off when its owner turned it off', () => {
+    const src = code(read('scripts/interactive-upgrade.ps1'));
+    assert.ok(ascending(order(src, /\.no-usage-scanner/, /-File \$taskScript/)));
   });
 });
 

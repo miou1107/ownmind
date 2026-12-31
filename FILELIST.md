@@ -1,5 +1,19 @@
 # OwnMind 檔案結構
 
+## 未發版修改（2026-12-31，手動升級 OwnMind 時會更新所有項目，缺了任何一項就不會顯示升級成功）
+
+install.sh, install.ps1                                  — run scripts/update.sh / update.ps1 once near the end (OWNMIND_SYNC_FROM_INSTALLER=1), then the artifact check; install.ps1 now runs that check too and exits 2 with ERROR:install_incomplete when a part is missing, and loads report-error.ps1 into the script itself, so its failure reports are sent
+scripts/update.sh, scripts/update.ps1                    — no update_started beacon and no second self-check when an installer runs them (OWNMIND_SYNC_FROM_INSTALLER)
+scripts/install-helpers/install-artifacts.cjs            — the three skills must hold the text this checkout ships; js-yaml and node-machine-id must reach the floor package.json declares (through dep-floor-cli.mjs); the git hooks are not required on Windows while .hooks-path-pending says install.ps1 skipped them (no sh.exe)
+scripts/interactive-upgrade.sh, scripts/interactive-upgrade.ps1 — an incomplete install ends in FIX:retry_upgrade and ERROR:install_incomplete instead of "Upgrade complete"; an archive install already on the server's release, and a machine with no stored credentials, run the daily sync and the same check; the .ps1 no longer rolls back on exit 2, and leaves the scheduled task alone when .no-usage-scanner is set
+scripts/install-helpers/self-check.cjs                  — git_hooks passes on Windows when install.ps1 skipped the hooks for want of sh.exe
+scripts/install-helpers/preflight.sh, tests/installer-preflight.test.js — a manual upgrade of an archive install is no longer refused on Linux for want of git, which it never uses
+tests/manual-upgrade.e2e.mjs (new)                       — a real install, then a real manual upgrade from an older machine, with and without stored credentials, then one that cannot fetch a package; PowerShell on Windows, bash elsewhere
+tests/install-artifacts.test.js                          — absent and older parts are reported; every skill in skills/ and every part update.* installs is on the list; the order sync, check, banner in both installers
+tests/install-e2e-is-actually-run.test.js, .github/workflows/test.yml — the manual-upgrade test runs by name on ubuntu, macos and windows
+tests/bootstrap-archive-mode.e2e.mjs, tests/bootstrap-archive-mode-ps1.e2e.mjs — a machine without git, already on the server's release, gets its missing parts back from a manual upgrade
+CLAUDE.md                                                — rule: a change to install, update or upgrade is verified by a real upgrade from an older version
+
 ## v1.33.29 修改（2026-12-31，排程該做的任務卡過了時間還沒做完，下次開對話時 AI 會告訴你；名稱裡有 task、disk 時，不再誤認成金鑰）
 
 package.json, package-lock.json                          — version 1.33.29
