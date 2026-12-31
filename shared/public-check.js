@@ -266,12 +266,10 @@ const users = new Set(PLACEHOLDER_USERS);
 const nobodysFolder = (name) => users.has(name.toLowerCase()) || /^(?:.|x+|\.+|\u2026|user[-_]?\d*|your[-_]?(?:user[-_]?)?name|member-?\d*|runner~\d|\.ownmind)$/i.test(name);
 
 const all = (re) => new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
-/** A file about task cards has `sk-` in its name too. The n of a \\n and the D of a %3D are not part of a word. */
-const notInAWord = (re) => (re.source.startsWith('sk-') ? new RegExp(`(?:(?<![A-Za-z0-9])|(?<=\\\\[nrtbfv]|%[0-9A-Fa-f]{2}))${re.source}`, re.flags) : re);
 const formats = SECRET_REGEXES
   // Keys were once called by names like this. They are ids now, and the phrase is in the documents.
   .filter(({ name }) => name !== 'ownmind_predefined_key')
-  .map(({ pattern, confirm }) => ({ kind: 'key_format', re: all(notInAWord(pattern)), real: (v) => (!confirm || confirm(v)) && !madeUpToken(v) }));
+  .map(({ pattern, confirm }) => ({ kind: 'key_format', re: all(pattern), real: (v) => (!confirm || confirm(v)) && !madeUpToken(v) }));
 
 const SHAPES = [
   ...formats,

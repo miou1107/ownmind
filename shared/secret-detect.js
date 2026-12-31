@@ -260,6 +260,20 @@ function normalizeKeywordRuleName(raw) {
 }
 
 /**
+ * Where an `sk-` key can start: not behind a letter. `daily-task-…` and `disk-…` hold `sk-` too,
+ * and the name of a scheduled job is easily long enough to look like the rest of a key
+ * (bug report 34).
+ *
+ * A letter in front is not always part of a word, though. It can be the end of something written
+ * as text, and a key behind one of those is still a key:
+ *   \n, \t, `n          a line break or a tab, `n being PowerShell's
+ *   \u003d, \x3d        an = in JSON or JavaScript
+ *   %3D, %253D, =3D     an = in a URL, in a URL inside a URL, in the source of a mail
+ *   [32m, [m, [K        a terminal colour, its end, and what `grep --color` puts before a match
+ */
+const NOT_IN_A_WORD = String.raw`(?:(?<![A-Za-z])|(?<=[\\\x60][nrtbfv]|\\x[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|%(?:25)?[0-9A-Fa-f]{2}|=3D|\[[0-9;:?]{0,40}[mK]))`;
+
+/**
  * Known secret-format regexes. A match is treated as sensitive.
  *
  * Design: regexes are NOT anchored with ^/$ — we need to catch keys
@@ -338,14 +352,14 @@ export const SECRET_REGEXES = [
   // can quietly hand Anthropic keys back to the wrong vendor.
   {
     name: 'anthropic_api_key',
-    pattern: /sk-ant-[A-Za-z0-9_-]{20,}/,
+    pattern: new RegExp(`${NOT_IN_A_WORD}sk-ant-[A-Za-z0-9_-]{20,}`),
   },
   // OpenAI API key: sk- prefix + 20+ chars (alnum / hyphen / underscore).
   // The `(?!ant-)` excludes Anthropic's prefix only — four literal characters including the
   // hyphen — so `sk-antelope…` is still read as OpenAI, as it should be.
   {
     name: 'openai_api_key',
-    pattern: /sk-(?!ant-)[A-Za-z0-9_-]{20,}/,
+    pattern: new RegExp(`${NOT_IN_A_WORD}sk-(?!ant-)[A-Za-z0-9_-]{20,}`),
   },
   // v1.19.10: OwnMind pre-defined key prefixes.
   // Tied to the 2026-05-22 incident where keys with a

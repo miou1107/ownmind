@@ -198,6 +198,13 @@ describe('reverse controls — the fix must not become "block everything"', () =
     assert.equal(r.stderr.trim(), '', 'and it must stay silent — this path is hit by every --amend');
   });
 
+  it('the name of a scheduled job that holds `task-` commits (bug report 34)', () => {
+    setCache([]);
+    stage('notes.md', 'The job is called ' + 'daas-tas' + 'k-251-ig-recovery-0105' + '.\n');
+    const r = runHook();
+    assert.equal(r.status, 0, `it was blocked:\n${r.stdout}${r.stderr}`);
+  });
+
   it('a filename that merely looks alarming is not enough on its own', () => {
     // The scan reads added lines, not names. A file called credentials.md holding prose is
     // the false positive that would train the user to pass --no-verify by reflex.
