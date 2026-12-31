@@ -1,0 +1,11 @@
+- [x] Failing tests first: claims, turn record, model question, pushback step, hook end to end
+- [x] shared/evidence-claims.js, hooks/lib/turn-record.js, hooks/lib/evidence-judge.js, hooks/lib/evidence-step.js
+- [x] the model is asked through ask-local-ai.js, shared with the rule check
+- [x] hooks/ownmind-reply-lint.js runs the step and exits 2 with its reason
+- [x] Real run against Claude Code: a reply without a lookup comes back corrected
+- [x] Three cases against the real models, both CLIs
+- [x] README (three languages), CHANGELOG, FILELIST
+- [x] Owner's trial, 2026-12-23 to 12-31; the owner decided to merge
+- [x] no-lookup removed, on the trial's numbers
+- [ ] Try it on a real Windows machine
+- [ ] Release, on the owner's word; then remove the trial copy from the owner's Mac

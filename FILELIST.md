@@ -1,5 +1,18 @@
 # OwnMind 檔案結構
 
+## 未發版修改（2026-12-23，AI 的結論跟查到的結果對不上時，要求 AI 回去查）
+
+shared/evidence-claims.js (new)                          — pure: findClaims (conclusions in Chinese and English; quotations, code, questions, conditions, headings and reported text are not), findSuspicions (contradiction, no-handoff-lookup, no-remote, local-only, not-rechecked; at most two; a turn that looked nothing up is not one), isLookup / isRemote / isHandoffLookup
+hooks/lib/turn-record.js (new)                           — readTurnRecord: the calls and results of the current turn and up to five earlier ones, read back to the user's message (2MB, then up to 32MB); says when the start was not found
+hooks/lib/evidence-judge.js (new)                        — asks the user's own model whether the sentence is the assistant's own statement and whether the record covers it; redacted, bounded, 30-second limit; the CLI is started by ask-local-ai.js
+hooks/lib/evidence-step.js (new)                         — runEvidenceCheck: once per user message (session + prompt id, marked on disk), the reason sent back to the AI, the local record in ~/.ownmind/logs/evidence-check.jsonl; isAttended keeps it out of `claude -p` and SDK runs
+hooks/ownmind-reply-lint.js                              — runs the evidence check before the stop_hook_active return; exitWith sends its reason with exit code 2; header comment corrected (it said the hook always exits 0)
+tests/evidence-claims.test.js, turn-record.test.js, evidence-judge.test.js, evidence-step.test.js, evidence-hook.test.js (new) — the three incidents and their honest counterparts, the false alarms found in a week of real replies, the hook end to end with a stand-in model
+tests/helpers/fake-transcript.js (new)                   — writes a Claude Code transcript from a short list of steps
+tests/helpers/isolate-env.js                             — hooks run by tests count as unattended, so a fixture's wording never reaches the developer's own model
+openspec/changes/evidence-check/ (new)                   — proposal and tasks
+README.md, docs/README.zh-TW.md, docs/README.ja.md      — one feature line each
+
 ## v1.33.27 修改（2026-12-29，排程做完的任務卡，下次開對話時 AI 會告訴你結果，issue #242 第二部分的前半；記憶整理只會有一個 AI 在做）
 
 package.json, package-lock.json                          — version 1.33.27
