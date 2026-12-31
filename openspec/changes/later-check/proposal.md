@@ -66,8 +66,9 @@ false alarms are few, the AI is to be asked to write the missing card.
 The requester's DaaS transcripts last written on or after 2026-12-23 (170 files; their turns go
 back to September), replayed through the rules above: 3,271 replies, 114 with a later check.
 22 were not `missed`: the sentence named its card (`card-named`, 15), the turn made a schedule
-(`schedule`, 4), or the sentence said a schedule was set (`schedule-named`, 3); the last two
-kinds of sentence were not checked against what was really set. 92 were `missed`. Read one by
+(`schedule`, 4), or the sentence said a schedule was set (`schedule-named`, 3). `card-named` and
+`schedule-named` go by the sentence alone: neither was checked against a card with a time or a
+schedule that exists. 92 were `missed`. Read one by
 one by the AI that wrote this change, about 70 of the 92 were later checks; 16 were plainly not
 (a product rule described, something that had happened, an estimate of when a run ends); about 6
 could go either way. A dozen or so of the true ones were for later the same day (今晚 23:30 後再看),
