@@ -1,5 +1,14 @@
 # OwnMind 檔案結構
 
+## 未發版修改（2026-12-31，在 DaaS 對話裡，AI 說某件事要等之後才能驗時，OwnMind 會記下 AI 有沒有建任務卡，issue #242 第二部分的後半）
+
+shared/later-check.js (new)                              — pure: findLaterChecks (a later time paired with a check in the same clause or after it, Chinese and English; code, quotations, table rows, links, questions, headings, conditions, things already done and things that have been true for a while are not; at most five), coverOf (card-this-turn / card-earlier / card-named / schedule / schedule-named / card-no-time / missed / unknown; a card counts when task_create, task_reschedule or task_drop carried not_before or retry_at and did not fail), LATER_CHECK_PROJECTS (moved here)
+hooks/lib/later-check-step.js (new)                      — runLaterCheck: trial projects and attended runs only; redacts the whole reply before looking at it; one line per reply that named a later check in ~/.ownmind/logs/later-check.jsonl (rotated at 1MB), after_pushback when the reply came after a pushback; a sentence already recorded for the same user message is not recorded again (marks in ~/.ownmind/state/later-check, swept after two days); reads the transcript only when a sentence was found; never sends anything back
+hooks/ownmind-reply-lint.js                              — runs the later-check record after the evidence check and before the stop_hook_active return; finds the project from CLAUDE_PROJECT_DIR, then OWNMIND_PROJECT_DIR, then the payload's cwd, and reads the credentials only for a trial project; not when OwnMind is off for the conversation
+mcp/lib/task-create-description.js                       — LATER_CHECK_PROJECTS re-exported from shared/later-check.js
+tests/later-check.test.js, later-check-step.test.js (new) — later checks and the false alarms found in the requester's replies, each cover, the record, the hook end to end
+openspec/changes/later-check/ (new)                      — proposal and tasks
+
 ## 未發版修改（2026-12-23，AI 的結論跟查到的結果對不上時，要求 AI 回去查）
 
 shared/evidence-claims.js (new)                          — pure: findClaims (conclusions in Chinese and English; quotations, code, questions, conditions, headings and reported text are not), findSuspicions (contradiction, no-handoff-lookup, no-remote, local-only, not-rechecked; at most two; a turn that looked nothing up is not one), isLookup / isRemote / isHandoffLookup
